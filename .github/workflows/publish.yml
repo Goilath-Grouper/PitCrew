@@ -28,16 +28,6 @@ jobs:
           if ($LASTEXITCODE) { throw 'Tests failed.' }
           ./test/windows.ps1
 
-      - name: Keep the built app
-        uses: actions/upload-artifact@v4
-        with:
-          name: PitCrew
-          path: |
-            out/PitCrew-Setup.exe
-            out/PitCrew.exe
-            out/README.txt
-          retention-days: 14
-
       - name: Publish
         if: github.event_name == 'workflow_dispatch'
         env:
