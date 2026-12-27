@@ -34,4 +34,4 @@ Both kinds check for new versions when they open.
 
 **Private repository:** press "Sign in to GitHub" in the app and follow the three steps. It gets read-only access to this repository.
 
-**Post an update:** Actions > Publish update > Run workflow.
+**Post an update:** raise the number in `src/Version.cs` and push. It is built, tested and published by itself.
