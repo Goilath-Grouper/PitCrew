@@ -11,7 +11,8 @@ $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PitCrew'
 $ver = (Get-Content out\latest.json -Raw | ConvertFrom-Json).version
 $dir = "$env:LOCALAPPDATA\Programs\Pit Crew"
 $menu = "$([Environment]::GetFolderPath('Programs'))\Pit Crew.lnk"; $desk = "$([Environment]::GetFolderPath('Desktop'))\Pit Crew.lnk"
-$work = "$env:LOCALAPPDATA\Temp\pit test (x)"   # not $env:TEMP, which can be a shortened name; $port = "$work\Tools\Pit Crew"; $game = "$work\My Game"; $scan = "$work\scan"
+# LOCALAPPDATA because $env:TEMP can be a shortened name
+$work = "$env:LOCALAPPDATA\Temp\pit test (x)"; $port = "$work\Tools\Pit Crew"; $game = "$work\My Game"; $scan = "$work\scan"
 
 # a stand-in Unreal and a small project
 $bat = 'C:\UE_9.8\Engine\Build\BatchFiles\Build.bat'
