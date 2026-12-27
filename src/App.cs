@@ -168,6 +168,8 @@ namespace PitCrew
 
         public Main()
         {
+            Log.On = set.Flag("log", true);
+            Log.Write("---- Pit Crew " + Updater.Current + " started from " + Application.StartupPath + " on " + Environment.OSVersion.VersionString);
             Text = Updater.Installed(Application.ExecutablePath) ? "Pit Crew" : "Pit Crew (portable)"; BackColor = Ui.Back; ForeColor = Ui.Text; Font = Ui.F(9.75f); AutoScaleMode = AutoScaleMode.None; KeyPreview = true; AllowDrop = true; DoubleBuffered = true;
             var area = Screen.PrimaryScreen.WorkingArea;
             ClientSize = new Size(Math.Min(Ui.S(860), area.Width - 40), Math.Min(Ui.S(744), area.Height - 60)); MinimumSize = new Size(Math.Min(Ui.S(850), area.Width), Math.Min(Ui.S(600), area.Height)); StartPosition = FormStartPosition.CenterScreen;
@@ -181,7 +183,7 @@ namespace PitCrew
             try { using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")) set.Flag("startup", (object)(k != null && k.GetValue("PitCrew") != null)); if (set.Flag("startup", false)) StartWithWindows(true); } catch (Exception) { }
             try { bool on = File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.SendTo), "Pit Crew.lnk")); set.Flag("sendto", (object)on); if (on) SendTo(true); } catch (Exception) { }
 
-            var root = Table(58, 196, 74, 44, 0, 96, 24); root.Padding = new Padding(Ui.S(22), Ui.S(14), Ui.S(22), Ui.S(10));
+            var root = Table(58, 196, 74, 44, 0, 124, 24); root.Padding = new Padding(Ui.S(22), Ui.S(14), Ui.S(22), Ui.S(10));
             // project
             var top = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = Padding.Empty }; top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); top.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             var names = Table(30, 22); names.Controls.Add(Style(title, 14, Ui.Text, true), 0, 0); names.Controls.Add(Style(sub, 9, Ui.Dim, false), 0, 1);
@@ -211,7 +213,8 @@ namespace PitCrew
                 Opt("Add what it finds without asking", "addAuto", false, on => { if (on && !Ask("Updates for your project that show up in your scanned folders will be copied in and compiled without asking.\n\nCompiling runs code from those files, so only scan folders where you know what gets saved. The old files are still backed up each time.")) throw new OperationCanceledException(); }),
                 Opt("Add \"compiled\" to the name when done", "mark", true, null),
                 Opt("Open Unreal when done", "openAfter", false, null), Opt("Also check Blueprints", "blueprints", false, null),
-                Opt("Start with Windows", "startup", false, StartWithWindows), Opt("Add to right-click \"Send to\"", "sendto", false, SendTo) });
+                Opt("Start with Windows", "startup", false, StartWithWindows), Opt("Add to right-click \"Send to\"", "sendto", false, SendTo),
+                Opt("Keep a log for Claude", "log", true, on => { if (!on) Log.Write("Log turned off"); Log.On = on; }) });
             var fold = new Btn("Folders to scan...", false, PickFolders); fold.Height = Ui.S(28); opts.Controls.Add(fold);
             root.Controls.Add(top, 0, 0); root.Controls.Add(mid, 0, 1); root.Controls.Add(drop, 0, 2); root.Controls.Add(tabs, 0, 3); root.Controls.Add(box, 0, 4); root.Controls.Add(opts, 0, 5);
             var foot = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, WrapContents = false };
@@ -899,7 +902,6 @@ namespace PitCrew
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
                 Application.ThreadException += (s, e) => Crash(e.Exception); AppDomain.CurrentDomain.UnhandledException += (s, e) => Crash(e.ExceptionObject as Exception);
                 using (var g = Graphics.FromHwnd(IntPtr.Zero)) Ui.K = g.DpiX / 96f;
-                Log.Write("---- Pit Crew " + Updater.Current + " started from " + Application.StartupPath + " on " + Environment.OSVersion.VersionString);
                 var m = new Main();
                 if (args.Contains("--tray")) { m.WindowState = FormWindowState.Minimized; m.ShowInTaskbar = false; m.Shown += (s, e) => m.Hide(); }
                 if (!beside) m.Shown += (s, e) => MessageBox.Show(m, "Pit Crew can't save files in the folder it's in, so its settings go in your Windows profile instead.\n\nTo keep everything together, move the Pit Crew folder somewhere like Documents or a USB stick.", "Pit Crew", MessageBoxButtons.OK, MessageBoxIcon.Information);

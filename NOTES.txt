@@ -1,1 +1,1 @@
-Pit Crew now keeps a record of what it does in "Give to Claude.txt" in your Documents folder.
+Pit Crew keeps a record of what it does in "Give to Claude.txt" in your Documents folder, and you can switch it off.

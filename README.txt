@@ -51,6 +51,7 @@ THE LOG
   Everything Pit Crew does is written to "Give to Claude.txt" in your Documents
   folder. Press "Show log" to find it, and send it to Claude when something is
   wrong. It holds file paths from your PC. Old entries are trimmed.
+  Untick "Keep a log for Claude" to turn it off.
 
 UPDATES
   Private repository? Press "Sign in to GitHub" at the bottom and follow the
