@@ -63,6 +63,9 @@ Compress-Archive "$work\new\*" "$work\Fresh.zip"
 Start-Process "$port\PitCrew.exe" "`"$work\Fresh.zip`"" -Wait
 Ok (Until 60 { (Test-Path "$work\Fresh\Game.uproject") -and (Test-Path "$work\args.txt") }) 'dropped project zip is unpacked and compiled'
 Ok ([Wins]::Boxes($p.Id) -eq 0) 'no boxes after the zip'
+$given = "$([Environment]::GetFolderPath('MyDocuments'))\Give to Claude.txt"
+$text = Get-Content $given -Raw
+Ok ($text -match 'Compile finished: worked' -and $text -match 'Unreal says' -and $text -match 'Share game' -and $text -match 'Copied:') 'log: in Documents with what happened'
 Ok (!(Test-Path "$port\Data\crash.txt")) 'no crashes'
 Shut $p
 Ok (!(Test-Path $key) -and !(Test-Path "$env:LOCALAPPDATA\PitCrew")) 'portable: nothing left in Windows after running'

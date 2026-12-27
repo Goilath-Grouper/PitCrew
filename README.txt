@@ -47,6 +47,11 @@ SHARE GAME
   If your project has a Share Game.bat, the Share game button runs it in its own
   window. Compiling waits until that window closes.
 
+THE LOG
+  Everything Pit Crew does is written to "Give to Claude.txt" in your Documents
+  folder. Press "Show log" to find it, and send it to Claude when something is
+  wrong. It holds file paths from your PC. Old entries are trimmed.
+
 UPDATES
   Private repository? Press "Sign in to GitHub" at the bottom and follow the
   steps. The sign-in can only read PitCrew and is saved for this PC only.

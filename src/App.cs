@@ -37,7 +37,7 @@ namespace PitCrew
         {
             Text = text; Main = main; Font = Ui.F(9.75f, main ? FontStyle.Bold : FontStyle.Regular); AutoSize = false; Margin = new Padding(0, 0, Ui.S(8), 0); Cursor = Cursors.Hand;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
-            Click += (s, e) => click(); Fit();
+            Click += (s, e) => { Log.Write("Button: " + Text.Replace("&", "")); click(); }; Fit();
         }
         public void Fit() { Size = new Size(TextRenderer.MeasureText(Text.Replace("&", ""), Font).Width + Ui.S(26), Ui.S(34)); }
         protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); if (Font != null) Fit(); }
@@ -225,10 +225,13 @@ namespace PitCrew
             Action label = () => sign.Text = GitHub.SignedIn ? "Sign out of GitHub" : "Sign in to GitHub"; label();
             sign.LinkClicked += (s, e) =>
             {
-                if (GitHub.SignedIn) { if (Ask("Sign out of GitHub on this PC?")) GitHub.SignOut(); label(); }
-                else { bool done = SignIn(); label(); if (done) CheckUpdate(true); }
+                if (GitHub.SignedIn) { if (Ask("Sign out of GitHub on this PC?")) { GitHub.SignOut(); Log.Write("Signed out of GitHub"); } label(); }
+                else { bool done = SignIn(); Log.Write(done ? "Signed in to GitHub" : "GitHub sign-in closed without signing in"); label(); if (done) CheckUpdate(true); }
             };
-            foot.Controls.Add(sign); foot.Controls.Add(where); root.Controls.Add(foot, 0, 6);
+            foot.Controls.Add(sign); foot.Controls.Add(where);
+            var record = new LinkLabel { Text = "Show log", AutoSize = true, Font = update.Font, LinkColor = Ui.Amber, ActiveLinkColor = Ui.Amber, LinkBehavior = LinkBehavior.HoverUnderline, Margin = new Padding(Ui.S(14), Ui.S(3), 0, 0) };
+            record.LinkClicked += (s, e) => { Log.Write("Show log"); try { Process.Start("explorer.exe", "/select,\"" + Log.File + "\""); } catch (Exception x) { Warn("The log is at " + Log.File + "\n\n" + x.Message); } };
+            foot.Controls.Add(record); root.Controls.Add(foot, 0, 6);
             Controls.Add(root);
 
             tray.Icon = Icon; tray.Text = "Pit Crew"; tray.Visible = true; tray.DoubleClick += (s, e) => Surface(); tray.BalloonTipClicked += (s, e) => Surface();
@@ -249,7 +252,7 @@ namespace PitCrew
             c.CheckedChanged += (s, e) =>
             {
                 if (undoing) return;
-                try { if (act != null) act(c.Checked); set.Flag(key, (object)c.Checked); }
+                try { if (act != null) act(c.Checked); set.Flag(key, (object)c.Checked); Log.Write("Option \"" + text + "\" " + (c.Checked ? "on" : "off")); }
                 catch (OperationCanceledException) { undoing = true; c.Checked = !c.Checked; undoing = false; }
                 catch (Exception x) { undoing = true; c.Checked = !c.Checked; undoing = false; Warn("Windows didn't allow that change.\n\n" + x.Message); }
             };
@@ -259,13 +262,13 @@ namespace PitCrew
         // ---- small helpers
 
         // the clock keeps ticking while a box is open, so it has to know not to start anything that could open another
-        DialogResult Box(string m, MessageBoxButtons b, MessageBoxIcon i) { asking++; try { return MessageBox.Show(this, m, "Pit Crew", b, i); } finally { asking--; } }
+        DialogResult Box(string m, MessageBoxButtons b, MessageBoxIcon i) { asking++; try { Log.Write("Message box: " + m); var a = MessageBox.Show(this, m, "Pit Crew", b, i); Log.Write("Answered: " + a); return a; } finally { asking--; } }
         void Warn(string m) { Box(m, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         bool Ask(string m) { return Box(m, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK; }
-        void Say(Light l, string h, string i) { if (tree.State != l) tree.State = l; if (head.Text != h) head.Text = h; if (info.Text != i) info.Text = i; string t = "Pit Crew: " + h; tray.Text = t.Length > 62 ? t.Substring(0, 62) : t; }
+        void Say(Light l, string h, string i) { if (tree.State != l) tree.State = l; if (head.Text != h) { head.Text = h; Log.Write("Status: " + h + (i == "" ? "" : ". " + i)); } if (info.Text != i) info.Text = i; string t = "Pit Crew: " + h; tray.Text = t.Length > 62 ? t.Substring(0, 62) : t; }
         void Post(Action a) { try { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); } catch (InvalidOperationException) { } }
         public void Surface() { Show(); ShowInTaskbar = true; if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); }
-        void Notify(string t, string m, ToolTipIcon i) { if (!Visible || WindowState == FormWindowState.Minimized || Form.ActiveForm != this) tray.ShowBalloonTip(6000, t, m, i); }
+        void Notify(string t, string m, ToolTipIcon i) { Log.Write("Notice: " + t + ". " + m); if (!Visible || WindowState == FormWindowState.Minimized || Form.ActiveForm != this) tray.ShowBalloonTip(6000, t, m, i); }
 
         void Tab(bool l)
         {
@@ -300,7 +303,7 @@ namespace PitCrew
             set["project"] = p.File;
             var rec = new[] { p.File }.Concat(set["recent"].Split('|')).Where(f => f != "").Distinct(StringComparer.OrdinalIgnoreCase).Take(8); set["recent"] = string.Join("|", rec.ToArray());
             title.Text = p.Name; string v = engine == null ? "Unreal not found" : "Unreal " + Engine.Version(engine);
-            sub.Text = v + "   " + p.Dir; fp = null; failedFp = null; last = null; sentAt = DateTime.MinValue; found = null; forced = false; ignored.Clear(); errors.Items.Clear(); log.Clear(); Tab(false); ShowDrop();
+            sub.Text = v + "   " + p.Dir; Log.Write("Project: " + p.File + " (" + v + (engine == null ? "" : " at " + engine) + ")"); fp = null; failedFp = null; last = null; sentAt = DateTime.MinValue; found = null; forced = false; ignored.Clear(); errors.Items.Clear(); log.Clear(); Tab(false); ShowDrop();
             if (engine == null) Say(Light.Red, "Unreal " + p.Association + " not found", "Press Compile now and show Pit Crew the folder it's installed in, for example D:\\SteamLibrary\\UE_" + p.Association + ".");
             else Say(Light.Staged, "Checking your files", "");
             Buttons();
@@ -347,10 +350,17 @@ namespace PitCrew
 
         // ---- the loop
 
+        /// <summary>Moves what Unreal has said since last time to the window and the record.</summary>
+        void Flush()
+        {
+            string s; lock (pending) { if (pending.Length == 0) return; s = pending.ToString(); pending.Clear(); }
+            log.AppendText(s); Log.Write("Unreal says:\n" + s);
+        }
+
         void Tick()
         {
             ticks++; tree.Tick(); Inbox(); if (DateTime.UtcNow > nextCheck) CheckUpdate(false);
-            if (pending.Length > 0) lock (pending) { log.AppendText(pending.ToString()); pending.Clear(); }
+            Flush();
             if (sharing != null) { if (sharing.HasExited) Shared(); return; }
             if (builder != null) { var t = DateTime.Now - started; if (ticks % 2 == 0) info.Text = Since(t) + (tree.Part >= 0 ? ", " + (int)(tree.Part * 100) + "% done" : ", getting ready"); return; }
             if (p == null || busy || scanning || asking > 0 || ticks % 4 != 0 || Missing()) return;
@@ -483,7 +493,7 @@ namespace PitCrew
             b.Line += s => { lock (pending) pending.Append(s).Append("\r\n"); };
             b.Progress += (n, of) => Post(() => { if (of > 0) { bar.Value = tree.Part = (double)n / of; } });
             errors.Items.Clear(); log.Clear(); lock (pending) pending.Clear(); last = null; sentAt = DateTime.MinValue; bar.Value = 0; tree.Part = -1; started = DateTime.Now; builder = b;
-            Say(Light.Busy, "Compiling", "Getting ready"); Tab(showLog); empty.Text = "Compiling. Problems show up here if there are any."; Buttons();
+            Log.Write("Compile started: " + Engine.BuildBat(engine) + " for " + p.File + (bp ? " (also checking Blueprints)" : "")); Say(Light.Busy, "Compiling", "Getting ready"); Tab(showLog); empty.Text = "Compiling. Problems show up here if there are any."; Buttons();
             buildThread = new Thread(() =>
             {
                 Result r; try { r = b.Run(bp); } catch (Exception x) { r = new Result { Help = "The compile couldn't start. " + x.Message }; }
@@ -494,6 +504,7 @@ namespace PitCrew
         void Done(Result r, Project q)
         {
             builder = null; last = r; if (exiting) return;
+            Flush(); Log.Write("Compile finished: " + (r.Ok ? "worked" : r.Stopped ? "stopped" : "failed") + " after " + Since(r.Took) + (r.Help == "" ? "" : ". " + r.Help) + string.Concat(r.Problems.Select(x => "\n" + x.File + " line " + x.Line + " " + x.Code + " " + x.Text).ToArray()));
             foreach (var e in r.Problems) errors.Items.Add(e);
             if (r.Ok) { set["built|" + q.File] = buildFp; failedFp = null; Say(Light.Green, "Ready to run", "Compiled in " + Since(r.Took) + ". Watching for changes."); System.Media.SystemSounds.Asterisk.Play(); Notify(q.Name + " is ready", "Compiled in " + Since(r.Took) + ".", ToolTipIcon.Info); }
             else { failedFp = buildFp; Failed(); if (!r.Stopped) { System.Media.SystemSounds.Hand.Play(); Notify(q.Name + " didn't compile", head.Text + ". Click to see.", ToolTipIcon.Error); } }
@@ -512,6 +523,7 @@ namespace PitCrew
             try { sharedFrom = DateTime.UtcNow; sharing = Process.Start(new ProcessStartInfo(ShareBat) { UseShellExecute = true, WorkingDirectory = p.Dir }); }
             catch (Exception x) { Warn("Share Game.bat didn't start.\n\n" + x.Message); return; }
             if (sharing == null) return;
+            Log.Write("Started " + ShareBat);
             Say(Light.Staged, "Sharing your game", "Answer any questions in the Share Game window. Compiling waits until you close it."); Buttons();
         }
 
@@ -520,6 +532,10 @@ namespace PitCrew
             sharing.Dispose(); sharing = null; fp = null;
             var made = new FileInfo(Path.Combine(p.Dir, "Saved", "Share", "latest.json"));
             bool packed = made.Exists && made.LastWriteTimeUtc >= sharedFrom.AddSeconds(-2);
+            Log.Write("Share Game closed, " + (packed ? "a new game was packed" : "nothing new was packed"));
+            // its window is gone by now, so keep the end of what Unreal wrote if it got that far
+            var said = new FileInfo(Path.Combine(p.Dir, "Saved", "Share", "build.log"));
+            if (!packed && said.Exists && said.LastWriteTimeUtc >= sharedFrom) try { var l = File.ReadAllLines(said.FullName); Log.Write("End of Saved\\Share\\build.log:\n" + string.Join("\n", l.Skip(Math.Max(0, l.Length - 60)).ToArray())); } catch (IOException) { }
             last = null; errors.Items.Clear(); Tab(showLog); Buttons();
             Say(Light.Staged, packed ? "Game packed" : "Share Game closed", packed ? "The files to post are in Saved\\Share." : "No new game was packed.");
             if (packed) Notify(p.Name + " is packed", "The files to post are in Saved\\Share.", ToolTipIcon.Info);
@@ -603,7 +619,7 @@ namespace PitCrew
             if (busy || builder != null || sharing != null) { Warn("Pit Crew is busy right now. Add the files again when it's finished."); return; }
             bool brings = paths.Length == 1 && (paths[0].EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || paths[0].EndsWith(".uproject", StringComparison.OrdinalIgnoreCase));
             if (p != null && !brings && Missing()) { Warn("The project's files are missing. Put them back, or choose the project again, then add these."); return; }
-            busy = true; Buttons(); var q = p; Say(Light.Staged, "Looking at the files", ""); UseWaitCursor = true;
+            busy = true; Buttons(); var q = p; Log.Write((quiet ? "Adding by itself: " : "Adding: ") + string.Join(", ", paths)); Say(Light.Staged, "Looking at the files", ""); UseWaitCursor = true;
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 Plan plan = null; string err = null;
@@ -614,6 +630,7 @@ namespace PitCrew
 
         void Planned(Plan plan, string err, string[] paths, Project q, bool quiet)
         {
+            if (err != null) Log.Write("Couldn't add the files: " + err);
             if (quiet)
             {
                 // nobody may be at the PC, so nothing here opens a question
@@ -664,7 +681,7 @@ namespace PitCrew
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 string err = null; try { Intake.Apply(plan, q); } catch (Exception x) { err = x.Message; }
-                Post(() => { Finish(plan); if (err != null) Warn(err); else { Seen(paths, q); Say(Light.Staged, "Files added", "Compiling next."); if (paths.Any(f => f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))) forced = true; } });
+                Post(() => { Finish(plan); Log.Write(err != null ? "Copying failed: " + err : "Copied:" + string.Concat(plan.Copies.Select(c => "\n  " + c.To).Concat(plan.Removes.Select(r => "\n  removed " + r)).ToArray())); if (err != null) Warn(err); else { Seen(paths, q); Say(Light.Staged, "Files added", "Compiling next."); if (paths.Any(f => f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))) forced = true; } });
             });
         }
 
@@ -725,6 +742,7 @@ namespace PitCrew
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 Update u = null; string err = null; try { u = Updater.Check(); } catch (Exception x) { err = x.Message; }
+                Log.Write("Update check: " + (err ?? (u == null ? "newest version" : u.Version + " is available")));
                 Post(() =>
                 {
                     checking = false; fresh = u; update.Text = u != null ? "Update to " + u.Version : "Check for updates";
@@ -741,6 +759,7 @@ namespace PitCrew
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 string err = null; try { Updater.Download(u, exe + ".new"); Updater.Swap(exe, exe + ".new"); } catch (Exception x) { err = x.Message; }
+                Log.Write("Update to " + u.Version + ": " + (err ?? "installed, restarting"));
                 Post(() =>
                 {
                     checking = busy = false; Buttons();
@@ -880,17 +899,18 @@ namespace PitCrew
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
                 Application.ThreadException += (s, e) => Crash(e.Exception); AppDomain.CurrentDomain.UnhandledException += (s, e) => Crash(e.ExceptionObject as Exception);
                 using (var g = Graphics.FromHwnd(IntPtr.Zero)) Ui.K = g.DpiX / 96f;
+                Log.Write("---- Pit Crew " + Updater.Current + " started from " + Application.StartupPath + " on " + Environment.OSVersion.VersionString);
                 var m = new Main();
                 if (args.Contains("--tray")) { m.WindowState = FormWindowState.Minimized; m.ShowInTaskbar = false; m.Shown += (s, e) => m.Hide(); }
                 if (!beside) m.Shown += (s, e) => MessageBox.Show(m, "Pit Crew can't save files in the folder it's in, so its settings go in your Windows profile instead.\n\nTo keep everything together, move the Pit Crew folder somewhere like Documents or a USB stick.", "Pit Crew", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 if (paths.Length > 0) m.Shown += (s, e) => m.Take(paths);
-                Application.Run(m); GC.KeepAlive(one);
+                Application.Run(m); Log.Write("Pit Crew closed"); GC.KeepAlive(one);
             }
         }
 
         static void Crash(Exception x)
         {
-            string f = Path.Combine(Sys.Home, "crash.txt"); try { Directory.CreateDirectory(Sys.Home); File.AppendAllText(f, DateTime.Now + "\r\n" + x + "\r\n\r\n"); } catch (Exception) { }
+            Log.Write("CRASH: " + x); string f = Path.Combine(Sys.Home, "crash.txt"); try { Directory.CreateDirectory(Sys.Home); File.AppendAllText(f, DateTime.Now + "\r\n" + x + "\r\n\r\n"); } catch (Exception) { }
             MessageBox.Show("Something went wrong in Pit Crew.\n\n" + (x == null ? "" : x.Message) + "\n\nThe details are in " + f, "Pit Crew", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }

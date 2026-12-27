@@ -1,1 +1,1 @@
-New Share game button runs your project's Share Game.bat. Sign in to GitHub to get updates from a private repository.
+Pit Crew now keeps a record of what it does in "Give to Claude.txt" in your Documents folder.
