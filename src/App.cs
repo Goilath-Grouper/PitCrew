@@ -145,8 +145,8 @@ namespace PitCrew
         readonly Tree tree = new Tree(); readonly Bar bar = new Bar(); readonly DropBox drop = new DropBox();
         readonly Label title = new Label(), sub = new Label(), head = new Label(), info = new Label(), dropText = new Label();
         readonly ErrorList errors = new ErrorList(); readonly TextBox log = new TextBox(); readonly Label empty = new Label();
-        readonly Btn choose, compile, open, copy, browse, paste, undo, tabErr, tabLog;
-        readonly LinkLabel update = new LinkLabel(); Update fresh; bool checking; DateTime nextCheck = DateTime.MinValue;
+        readonly Btn choose, compile, open, send, copy, browse, paste, undo, tabErr, tabLog;
+        readonly LinkLabel update = new LinkLabel(), where = new LinkLabel(); Update fresh; bool checking; DateTime nextCheck = DateTime.MinValue;
         readonly StringBuilder pending = new StringBuilder();
 
         Project p; string engine; Builder builder; Thread buildThread; Result last;
@@ -172,7 +172,7 @@ namespace PitCrew
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { Icon = SystemIcons.Application; }
 
             choose = new Btn("Choose project", false, ChooseMenu); compile = new Btn("Compile now", true, CompileOrStop); open = new Btn("Open in Unreal", false, OpenUnreal);
-            copy = new Btn("Copy errors for Claude", false, CopyErrors); browse = new Btn("Browse...", false, Browse); paste = new Btn("Paste", false, () => PasteFiles(true));
+            send = new Btn("Send to Claude", true, SendToClaude); copy = new Btn("Copy errors", false, () => CopyErrors()); browse = new Btn("Browse...", false, Browse); paste = new Btn("Paste", false, () => PasteFiles(true));
             undo = new Btn("Undo last update", false, Undo); tabErr = new Btn("Problems", false, () => Tab(false)); tabLog = new Btn("Full log", false, () => Tab(true));
 
             // these two live in Windows, not in our folder: show what this PC really has, and follow the program if it was moved
@@ -189,7 +189,7 @@ namespace PitCrew
             tree.Dock = DockStyle.Fill; tree.Margin = new Padding(0, Ui.S(6), 0, Ui.S(12));
             var st = Table(8, 46, 0, 18, 46); st.Controls.Add(Style(head, 20, Ui.Text, true), 0, 1); st.Controls.Add(Style(info, 10, Ui.Dim, false), 0, 2); info.TextAlign = ContentAlignment.TopLeft; info.AutoEllipsis = false; info.Padding = new Padding(Ui.S(3), 0, 0, 0);
             bar.Dock = DockStyle.Top; bar.Height = Ui.S(5); bar.Margin = new Padding(Ui.S(3), Ui.S(4), 0, 0); st.Controls.Add(bar, 0, 3);
-            st.Controls.Add(Flow(compile, open, copy), 0, 4); mid.Controls.Add(tree, 0, 0); mid.Controls.Add(st, 1, 0);
+            st.Controls.Add(Flow(compile, open, send, copy), 0, 4); mid.Controls.Add(tree, 0, 0); mid.Controls.Add(st, 1, 0);
             // drop area
             drop.Dock = DockStyle.Fill; drop.Margin = new Padding(0, 0, 0, Ui.S(8));
             var dt = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Color.Transparent, Padding = new Padding(Ui.S(16), Ui.S(15), Ui.S(8), 0) }; dt.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); dt.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -216,7 +216,9 @@ namespace PitCrew
             foot.Controls.Add(new Label { Text = "Version " + Updater.Current, AutoSize = true, ForeColor = Ui.Dim, Font = Ui.F(9), Margin = new Padding(0, Ui.S(3), Ui.S(10), 0) });
             update.Text = "Check for updates"; update.AutoSize = true; update.Font = Ui.F(9); update.LinkColor = update.ActiveLinkColor = Ui.Amber; update.LinkBehavior = LinkBehavior.HoverUnderline; update.Margin = new Padding(0, Ui.S(3), 0, 0); update.UseMnemonic = false;
             update.LinkClicked += (s, e) => { if (fresh != null) InstallUpdate(); else CheckUpdate(true); };
-            foot.Controls.Add(update); root.Controls.Add(foot, 0, 6);
+            foot.Controls.Add(update);
+            where.Text = "Change Claude chat"; where.AutoSize = true; where.Font = update.Font; where.LinkColor = where.ActiveLinkColor = Ui.Amber; where.LinkBehavior = LinkBehavior.HoverUnderline; where.Margin = new Padding(Ui.S(14), Ui.S(3), 0, 0); where.Visible = false;
+            where.LinkClicked += (s, e) => PickChat(); foot.Controls.Add(where); root.Controls.Add(foot, 0, 6);
             Controls.Add(root);
 
             tray.Icon = Icon; tray.Text = "Pit Crew"; tray.Visible = true; tray.DoubleClick += (s, e) => Surface(); tray.BalloonTipClicked += (s, e) => Surface();
@@ -265,8 +267,8 @@ namespace PitCrew
         {
             bool ready = p != null && !busy, building = builder != null;
             compile.Text = building ? "Stop" : "Compile now"; compile.Enabled = building || ready; choose.Enabled = browse.Enabled = paste.Enabled = !busy && !building;
-            open.Enabled = ready && !building; copy.Visible = last != null && !last.Ok && !last.Stopped && !building;
-            undo.Visible = p != null && Intake.LastBackup(p) != null; undo.Enabled = ready && !building; bar.Visible = building;
+            open.Enabled = ready && !building; send.Visible = copy.Visible = last != null && !last.Ok && !last.Stopped && !building;
+            undo.Visible = p != null && Intake.LastBackup(p) != null; undo.Enabled = ready && !building; bar.Visible = building; compile.Main = !send.Visible; compile.Invalidate(); where.Visible = p != null && set["chat|" + p.File] != "";
         }
 
         void ShowDrop()
@@ -285,7 +287,7 @@ namespace PitCrew
             set["project"] = p.File;
             var rec = new[] { p.File }.Concat(set["recent"].Split('|')).Where(f => f != "").Distinct(StringComparer.OrdinalIgnoreCase).Take(8); set["recent"] = string.Join("|", rec.ToArray());
             title.Text = p.Name; string v = engine == null ? "Unreal not found" : "Unreal " + Engine.Version(engine);
-            sub.Text = v + "   " + p.Dir; fp = null; failedFp = null; last = null; found = null; forced = false; ignored.Clear(); errors.Items.Clear(); log.Clear(); Tab(false); ShowDrop();
+            sub.Text = v + "   " + p.Dir; fp = null; failedFp = null; last = null; sentAt = DateTime.MinValue; found = null; forced = false; ignored.Clear(); errors.Items.Clear(); log.Clear(); Tab(false); ShowDrop();
             if (engine == null) Say(Light.Red, "Unreal " + p.Association + " not found", "Press Compile now and show Pit Crew the folder it's installed in, for example D:\\SteamLibrary\\UE_" + p.Association + ".");
             else Say(Light.Staged, "Checking your files", "");
             Buttons();
@@ -419,7 +421,8 @@ namespace PitCrew
         void Failed()
         {
             if (last.Stopped) { Say(Light.Staged, "Stopped", "Press Compile now to start again, or change a file."); return; }
-            int n = errors.Items.Count; string h = last.Help != "" ? last.Help : n > 0 ? "Press Copy errors for Claude and paste them into the chat. It compiles again as soon as the files change." : "Press Copy errors for Claude to copy the end of the log.";
+            if (DateTime.UtcNow - sentAt < TimeSpan.FromSeconds(30)) return;      // leave the "press Ctrl+V" hint up for a while
+            int n = errors.Items.Count; string h = last.Help != "" ? last.Help : n > 0 ? "Press Send to Claude to get it fixed. It compiles again as soon as the files change." : "Press Send to Claude to send the end of the log.";
             Say(Light.Red, n == 0 ? "It didn't compile" : n == 1 ? "1 problem to fix" : n + " problems to fix", h);
         }
 
@@ -447,7 +450,7 @@ namespace PitCrew
             var b = new Builder(p, engine); bool bp = set.Flag("blueprints", false); var q = p;
             b.Line += s => { lock (pending) pending.Append(s).Append("\r\n"); };
             b.Progress += (n, of) => Post(() => { if (of > 0) { bar.Value = tree.Part = (double)n / of; } });
-            errors.Items.Clear(); log.Clear(); lock (pending) pending.Clear(); last = null; bar.Value = 0; tree.Part = -1; started = DateTime.Now; builder = b;
+            errors.Items.Clear(); log.Clear(); lock (pending) pending.Clear(); last = null; sentAt = DateTime.MinValue; bar.Value = 0; tree.Part = -1; started = DateTime.Now; builder = b;
             Say(Light.Busy, "Compiling", "Getting ready"); Tab(showLog); empty.Text = "Compiling. Problems show up here if there are any."; Buttons();
             buildThread = new Thread(() =>
             {
@@ -480,14 +483,46 @@ namespace PitCrew
             try { if (File.Exists(q.File) && Sys.IsCode(q.File)) Process.Start(q.File); } catch (Exception x) { Warn("That file couldn't be opened.\n\n" + x.Message); }
         }
 
-        void CopyErrors()
+        bool CopyErrors()
         {
-            var sb = new StringBuilder("My Unreal project " + p.Name + " didn't compile (Unreal " + Engine.Version(engine) + ").\r\n\r\n");
-            foreach (var q in last.Problems.Take(25)) sb.Append(q.ToString().Replace(p.Dir + Path.DirectorySeparatorChar, "")).Append("\r\n");
-            if (last.Problems.Count > 25) sb.Append("...and " + (last.Problems.Count - 25) + " more\r\n");
-            if (last.Problems.Count == 0) { if (last.Help != "") sb.Append(last.Help + "\r\n"); if (last.Log != null) { var a = File.ReadAllLines(last.Log); foreach (var l in a.Skip(Math.Max(0, a.Length - 40))) sb.Append(l).Append("\r\n"); } }
-            try { Clipboard.SetText(sb.ToString()); info.Text = "Copied. Paste it into your Claude chat with Ctrl+V."; copy.Text = "Copied"; var t = new System.Windows.Forms.Timer { Interval = 2500 }; t.Tick += (s, e) => { copy.Text = "Copy errors for Claude"; t.Dispose(); }; t.Start(); }
-            catch (ExternalException) { Warn("Another program is using the clipboard. Try again in a moment."); }
+            try { Clipboard.SetText(Builder.Report(p, Engine.Version(engine), last)); }
+            catch (ExternalException) { Warn("Another program is using the clipboard. Try again in a moment."); return false; }
+            copy.Text = "Copied"; var t = new System.Windows.Forms.Timer { Interval = 2500 }; t.Tick += (s, e) => { copy.Text = "Copy errors"; t.Dispose(); }; t.Start(); return true;
+        }
+
+        void SendToClaude()
+        {
+            if (last == null || last.Ok || set["chat|" + p.File] == "" && !PickChat()) return;
+            if (!CopyErrors()) return;                  // always on the clipboard too, in case the page opens empty
+            bool filled; string link = Builder.ClaudeLink(set["chat|" + p.File], Builder.Report(p, Engine.Version(engine), last), set.Flag("claudeApp", false) && HasClaudeApp(), out filled);
+            try { Process.Start(new ProcessStartInfo(link) { UseShellExecute = true }); }
+            catch (Exception x) { Warn("Claude couldn't be opened.\n\n" + x.Message + "\n\nThe errors are copied, so you can paste them into Claude yourself."); return; }
+            string how = filled ? "The errors are filled in. Press Enter to send them. If the box is empty, press Ctrl+V first." : "Click the message box, press Ctrl+V, then Enter.";
+            info.Text = "Claude is opening. " + how; sentAt = DateTime.UtcNow; tray.ShowBalloonTip(8000, "Sending to Claude", how, ToolTipIcon.Info);
+        }
+        DateTime sentAt = DateTime.MinValue;
+
+        static bool HasClaudeApp() { try { using (var k = Registry.ClassesRoot.OpenSubKey(@"claude\shell\open\command")) return k != null; } catch (Exception) { return false; } }
+
+        /// <summary>Asks once per project which chat the errors belong in.</summary>
+        bool PickChat()
+        {
+            string key = "chat|" + p.File, now = set[key]; bool hasApp = HasClaudeApp();
+            using (var w = new Form { Text = "Send errors to Claude", BackColor = Ui.Back, ForeColor = Ui.Text, Font = Font, AutoScaleMode = AutoScaleMode.None, ClientSize = new Size(Ui.S(600), Ui.S(248)), StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.FixedDialog })
+            {
+                var why = Style(new Label(), 10, Ui.Dim, false); why.AutoEllipsis = false; why.TextAlign = ContentAlignment.TopLeft;
+                why.Text = "Which chat is about " + p.Name + "? Open it in your browser, copy the address at the top and paste it here. Claude can then see the errors next to the code it wrote.";
+                var link = new TextBox { Dock = DockStyle.Top, BackColor = Ui.Panel, ForeColor = Ui.Text, BorderStyle = BorderStyle.FixedSingle, Font = Ui.F(10), Margin = new Padding(0, 0, 0, Ui.S(8)), Text = now == "" || now == "new" ? "" : "https://claude.ai/chat/" + now };
+                if (link.Text == "") try { string c = Clipboard.GetText(); if (Builder.ChatId(c) != null) link.Text = c.Trim(); } catch (ExternalException) { }
+                var app = new CheckBox { Text = "Open in the Claude desktop app instead of the browser", Visible = hasApp, Checked = hasApp && set.Flag("claudeApp", false), Dock = DockStyle.Fill, ForeColor = Ui.Text, Margin = Padding.Empty, UseMnemonic = false };
+                string pick = null;
+                var use = new Btn("Use this chat", true, () => { pick = Builder.ChatId(link.Text); if (pick == null) MessageBox.Show(w, "That isn't a link to a Claude chat. It should look like this:\n\nhttps://claude.ai/chat/ followed by letters and numbers.", "Pit Crew", MessageBoxButtons.OK, MessageBoxIcon.Warning); else w.DialogResult = DialogResult.OK; });
+                var fresh = new Btn("New chat each time", false, () => { pick = "new"; w.DialogResult = DialogResult.OK; }); var no = new Btn("Cancel", false, () => w.DialogResult = DialogResult.Cancel);
+                var t = Table(74, 42, 0, 40); t.Padding = new Padding(Ui.S(20), Ui.S(16), Ui.S(20), Ui.S(14));
+                t.Controls.Add(why, 0, 0); t.Controls.Add(link, 0, 1); t.Controls.Add(app, 0, 2); t.Controls.Add(Flow(use, fresh, no), 0, 3); w.Controls.Add(t); w.CancelButton = no; w.AcceptButton = use; w.ActiveControl = link;
+                if (w.ShowDialog(this) != DialogResult.OK) return false;
+                set[key] = pick; if (hasApp) set.Flag("claudeApp", (object)app.Checked); Buttons(); return true;
+            }
         }
 
         // ---- bringing files in

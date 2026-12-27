@@ -4,7 +4,8 @@ Compiles your Unreal Engine project by itself whenever its files change. For Win
 
 ![Pit Crew showing a finished compile](docs/screenshot.png)
 
-- **Compiles by itself** and shows the errors in a plain list you can copy with one click
+- **Compiles by itself** and shows the errors in a plain list
+- **Send to Claude** opens your chat with the errors and the code around them ready to paste
 - **Drop in** a zip, a folder or single code files, or use Browse, paste or right-click > Send to
 - **Scans the folders you pick** for new versions of your project
 - **Adds "compiled"** to the name of an update once it has built

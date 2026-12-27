@@ -26,6 +26,12 @@ static class Tests {
     File.WriteAllText(t+"/half.zip","PK not really"); Ok(Throws(()=>Intake.Make(new[]{t+"/half.zip"},p)).Contains("damaged"),"damaged zip"); Ok(Directory.GetDirectories(Sys.Home+"/Unpacked").Length==0,"nothing left unpacked");
     Ok(Intake.Make(new[]{t+"/other/X"},p).SwitchTo!=null&&Intake.Make(new[]{n},p).AskSwitch!=null,"folders: switch or ask");
     W(t+"/pl/Cool/Cool.uplugin","{}"); plan=Intake.Make(new[]{t+"/pl/Cool"},p); Ok(plan.Copies[0].To.Replace('\\','/').EndsWith("Plugins/Cool/Cool.uplugin"),"plugin folder");
+    // sending errors to Claude
+    W(g+"/Source/Game/A.cpp","one\ntwo\nbad line\nfour\nfive\nsix"); var res=new Result(); res.Problems.Add(new Problem{File=Path.GetFullPath(g+"/Source/Game/A.cpp"),Line=3,Code="C2065",Text="oops"});
+    string rep=Builder.Report(p,"5.8.0",res); Ok(rep.Contains("> 3: bad line")&&rep.Contains("  1: one")&&!rep.Contains("6: six")&&!rep.Contains(p.Dir)&&rep.Contains("C2065: oops"),"report shows the code, not your folders");
+    string id="0a1b2c3d-1111-2222-3333-444455556666"; Ok(Builder.ChatId(" https://claude.ai/chat/"+id+"?x=1 ")==id&&Builder.ChatId("https://claude.ai.evil.com/chat/"+id)==null&&Builder.ChatId("https://evil.com/?claude.ai/chat/"+id)==null&&Builder.ChatId("https://claude.ai/new")==null,"chat links checked");
+    bool fil; string li=Builder.ClaudeLink("new","a & b\r\n#1",false,out fil); Ok(fil&&li=="https://claude.ai/new?q=a%20%26%20b%0D%0A%231","short report filled in"); li=Builder.ClaudeLink("new",new string('x',5000),true,out fil); Ok(!fil&&li=="claude://claude.ai/new","long report pasted"); Ok(Builder.ClaudeLink(id,rep,false,out fil)=="https://claude.ai/chat/"+id&&!fil,"existing chat opened");
+    W(g+"/Source/Game/A.cpp","fixed");
     // scanned folders
     string s=t+"/scan"; Directory.CreateDirectory(s); File.Copy(zip,s+"/v3.zip"); W(s+"/notes.txt","n"); var fo=new[]{s}; Func<string,DateTime> z0=x=>DateTime.MinValue; var no=new string[0];
     Ok(Intake.Newest(p,fo,z0,no)==null,"first sight waits"); var hit=Intake.Newest(p,fo,z0,no); Ok(hit!=null&&hit.Path.EndsWith("v3.zip"),"second sight offers it"); Ok(Intake.Newest(p,fo,x=>DateTime.UtcNow.AddHours(1),no)==null,"older ones skipped");

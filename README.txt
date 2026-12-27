@@ -20,6 +20,11 @@ WHAT A PROJECT ZIP DOES
   Files that are the same are skipped, which keeps the compile short.
   The last 10 updates are backed up. "Undo last update" steps back one at a time.
 
+IF IT DOESN'T COMPILE
+  Press Send to Claude. The first time, paste the link to your project's Claude chat.
+  Pit Crew copies the errors and opens that chat: press Ctrl+V, then Enter.
+  The errors include a few lines of your code around each problem. Nothing is sent until you press Enter.
+
 THE "COMPILED" NAME
   After it compiles, the zip gets " compiled" on the end of its name.
   Folders and code files are renamed only when they are directly inside a scanned folder.

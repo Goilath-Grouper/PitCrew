@@ -11,7 +11,7 @@ $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PitCrew'
 $ver = (Get-Content out\latest.json -Raw | ConvertFrom-Json).version
 $dir = "$env:LOCALAPPDATA\Programs\Pit Crew"
 $menu = "$([Environment]::GetFolderPath('Programs'))\Pit Crew.lnk"; $desk = "$([Environment]::GetFolderPath('Desktop'))\Pit Crew.lnk"
-$work = "$env:TEMP\pit test (x)"; $port = "$work\Tools\Pit Crew"; $game = "$work\My Game"; $scan = "$work\scan"
+$work = "$env:LOCALAPPDATA\Temp\pit test (x)"   # not $env:TEMP, which can be a shortened name; $port = "$work\Tools\Pit Crew"; $game = "$work\My Game"; $scan = "$work\scan"
 
 # a stand-in Unreal and a small project
 $bat = 'C:\UE_9.8\Engine\Build\BatchFiles\Build.bat'
@@ -30,6 +30,7 @@ $p = Start-Process "$port\PitCrew.exe" -PassThru; Ok ((Title $p) -eq 'Pit Crew (
 Ok ((Setup '/S') -eq 3 -and !(Test-Path $dir)) 'setup refuses while the app is open'
 $log = "$port\Data\Logs\Game-last.log"
 Ok (Until 40 { Test-Path $log }) 'compiles by itself'
+Write-Host "     $(Get-Content "$work\args.txt" -Raw)"
 Ok ((Get-Content "$work\args.txt" -Raw).Trim() -eq "GameEditor Win64 Development `"-Project=$game\Game.uproject`" -WaitMutex") 'passes the right project to Unreal'
 Start-Sleep 2
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing

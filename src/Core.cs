@@ -346,6 +346,49 @@ namespace PitCrew
             return list;
         }
 
+        /// <summary>Everything Claude needs to fix a failed compile: the errors, and the code around each one.</summary>
+        public static string Report(Project p, string engine, Result r)
+        {
+            var sb = new StringBuilder("My Unreal project " + p.Name + " didn't compile (Unreal " + engine + "). Can you fix it?\r\n");
+            Func<string, string> shorter = s => Regex.Replace(s, Regex.Escape(p.Dir).Replace(@"\\", @"[\\/]") + @"[\\/]", "", RegexOptions.IgnoreCase);
+            if (r.Problems.Count == 0)
+            {
+                if (r.Help != "") sb.Append("\r\n" + r.Help + "\r\n");
+                if (r.Log != null && File.Exists(r.Log)) { var a = File.ReadAllLines(r.Log); sb.Append("\r\nEnd of the log:\r\n"); foreach (var l in a.Skip(Math.Max(0, a.Length - 40))) sb.Append(shorter(l) + "\r\n"); }
+                return sb.ToString();
+            }
+            int shown = 0;
+            foreach (var q in r.Problems.Take(25))
+            {
+                sb.Append("\r\n" + shorter(q.ToString()) + "\r\n");
+                try
+                {
+                    if (q.Line < 1 || shown >= 10 || !Sys.IsCode(q.File) || !File.Exists(q.File)) continue;
+                    var a = File.ReadAllLines(q.File); shown++;
+                    for (int i = Math.Max(1, q.Line - 2); i <= Math.Min(a.Length, q.Line + 2); i++) { string c = a[i - 1]; sb.Append((i == q.Line ? "> " : "  ") + i + ": " + (c.Length > 300 ? c.Substring(0, 300) + "..." : c) + "\r\n"); }
+                }
+                catch (Exception) { }
+            }
+            if (r.Problems.Count > 25) sb.Append("\r\n...and " + (r.Problems.Count - 25) + " more\r\n");
+            return sb.ToString();
+        }
+
+        /// <summary>The id in a pasted claude.ai chat link, or null.</summary>
+        public static string ChatId(string link)
+        {
+            var m = Regex.Match(link ?? "", @"^\s*(?:https?://|claude://)?(?:www\.)?claude\.ai/chat/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:[/?#]\S*)?\s*$", RegexOptions.IgnoreCase);
+            return m.Success ? m.Groups[1].Value.ToLowerInvariant() : null;
+        }
+
+        /// <summary>Links can open a chat but only a new one can be filled in. Windows drops web links much over 2000 characters, so long reports are pasted.</summary>
+        public static string ClaudeLink(string chat, string report, bool app, out bool filled)
+        {
+            string at = (app ? "claude" : "https") + "://claude.ai/"; filled = false;
+            if (chat != "new") return at + "chat/" + chat;
+            string full = at + "new?q=" + Uri.EscapeDataString(report); filled = full.Length <= 2000;
+            return filled ? full : at + "new";
+        }
+
         public static string Explain(IList<string> lines)
         {
             string all = string.Join("\n", lines.ToArray());

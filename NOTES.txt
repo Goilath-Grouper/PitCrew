@@ -1,1 +1,1 @@
-Portable app or installer, your choice. Settings and backups stay in Pit Crew's own folder, and it can update itself.
+Portable app or installer, your choice. Settings and backups stay in Pit Crew's own folder, it can update itself, and Send to Claude opens your chat with the errors ready to paste.
