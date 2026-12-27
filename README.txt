@@ -1,0 +1,42 @@
+PIT CREW
+Compiles your Unreal project by itself whenever its files change.
+
+START
+  1. Either run PitCrew-Setup.exe, or put the portable folder anywhere you like,
+     including a USB stick. The portable one has nothing to install.
+  2. Open it and drop your .uproject file on the window.
+  You need Unreal and Visual Studio's C++ tools, the same as for opening the project.
+
+ADD FILES (any of these)
+  - Drag a zip, folder or code files onto the window or onto PitCrew.exe
+  - Press Browse
+  - Copy files in File Explorer, then press Ctrl+V in Pit Crew
+  - Save them in a scanned folder (Downloads to begin with; change it with "Folders to scan...")
+  - Right-click > Send to > Pit Crew, after ticking that option
+
+WHAT A PROJECT ZIP DOES
+  Source is replaced. Plugins in the zip replace their old copies, and other plugins stay.
+  Everything else is added or updated. Saved is never touched.
+  Files that are the same are skipped, which keeps the compile short.
+  The last 10 updates are backed up. "Undo last update" steps back one at a time.
+
+THE "COMPILED" NAME
+  After it compiles, the zip gets " compiled" on the end of its name.
+  Folders and code files are renamed only when they are directly inside a scanned folder.
+  The project you have open is never renamed.
+
+GOOD TO KNOW
+  - Unreal has to be closed while it compiles. Pit Crew waits for that.
+  - Closing the window keeps it running by the clock. Right-click its icon to exit.
+  - F7 compiles now. Double-click a problem to open its file.
+
+INSTALLED OR PORTABLE
+  - Settings, logs and backups are in the Data folder next to PitCrew.exe.
+  - To move a portable copy, exit it and move the whole folder. To remove it, delete the folder.
+  - To remove an installed copy, use Windows Settings > Apps.
+  - "Start with Windows" and "Send to" add an entry on the PC you tick them on.
+    Untick them before you delete a portable folder.
+  - Each PC you use it on still needs Unreal and Visual Studio's C++ tools.
+
+UPDATES
+  Pit Crew checks for a new version when it opens and shows "Update to ..." at the bottom.

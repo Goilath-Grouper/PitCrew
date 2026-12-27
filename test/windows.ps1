@@ -1,0 +1,61 @@
+# Installs, runs and removes Pit Crew on a real Windows machine, with a stand-in for Unreal's compiler.
+$ErrorActionPreference = 'Stop'
+$script:bad = 0
+function Ok($b, $n) { if ($b) { Write-Host "PASS $n" } else { Write-Host "FAIL $n"; $script:bad++ } }
+function Setup($a) { $p = Start-Process out\PitCrew-Setup.exe $a -PassThru; if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Setup got stuck.' }; $p.ExitCode }
+function Until($s, $test) { for ($i = 0; $i -lt $s * 2; $i++) { if (& $test) { return $true }; Start-Sleep -Milliseconds 500 }; $false }
+function Title($p) { [void](Until 20 { $p.Refresh(); $p.MainWindowTitle }); $p.MainWindowTitle }
+# closing the window only hides it by the clock, so end the process here
+function Shut($p) { $p.Kill(); $p.WaitForExit() }
+$key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PitCrew'
+$ver = (Get-Content out\latest.json -Raw | ConvertFrom-Json).version
+$dir = "$env:LOCALAPPDATA\Programs\Pit Crew"
+$menu = "$([Environment]::GetFolderPath('Programs'))\Pit Crew.lnk"; $desk = "$([Environment]::GetFolderPath('Desktop'))\Pit Crew.lnk"
+$work = "$env:TEMP\pit test (x)"; $port = "$work\Tools\Pit Crew"; $game = "$work\My Game"; $scan = "$work\scan"
+
+# a stand-in Unreal and a small project
+$bat = 'C:\UE_9.8\Engine\Build\BatchFiles\Build.bat'
+New-Item -ItemType Directory -Force (Split-Path $bat), $scan, "$game\Source\Game", "$work\new\Source\Game", "$game\Saved" | Out-Null
+'{"MajorVersion": 9,"MinorVersion": 8,"PatchVersion": 0}' | Set-Content C:\UE_9.8\Engine\Build\Build.version
+"@echo off`r`necho %* > `"$work\args.txt`"`r`necho [1/2] Compile A.cpp`r`nfindstr BROKEN `"$game\Source\Game\A.cpp`" >nul && (echo $game\Source\Game\A.cpp^(7^): error C2065: 'x': undeclared identifier& exit /b 6)`r`necho Result: Succeeded`r`nexit /b 0" -replace '\(x\)\\My Game\\Source\\Game\\A.cpp\^', '^(x^)\My Game\Source\Game\A.cpp^' | Set-Content $bat
+foreach ($d in $game, "$work\new") { '{"EngineAssociation": "9.8"}' | Set-Content "$d\Game.uproject"; 'Type = TargetType.Editor;' | Set-Content "$d\Source\GameEditor.Target.cs"; 'x' | Set-Content "$d\Source\Game\Game.Build.cs" }
+'BROKEN' | Set-Content "$game\Source\Game\A.cpp"; 'fixed' | Set-Content "$work\new\Source\Game\A.cpp"; 'mine' | Set-Content "$game\Saved\save.sav"
+
+Ok ((Setup "/S /PORTABLE /D=$port") -eq 0) 'portable: setup finishes'
+Ok ((Get-ChildItem $port | ForEach-Object Name | Sort-Object) -join ',' -eq 'PitCrew.exe,README.txt') 'portable: only the app and its readme'
+Ok (!(Test-Path $key) -and !(Test-Path $menu) -and !(Test-Path $desk)) 'portable: nothing added to Windows'
+New-Item -ItemType Directory "$port\Data" | Out-Null
+"folders`t$scan`nadded|$scan`t1`nsince|$scan`t1`naddAuto`t1`nproject`t$game\Game.uproject" | Set-Content "$port\Data\settings.txt"
+$p = Start-Process "$port\PitCrew.exe" -PassThru; Ok ((Title $p) -eq 'Pit Crew (portable)') 'portable: opens'
+Ok ((Setup '/S') -eq 3 -and !(Test-Path $dir)) 'setup refuses while the app is open'
+$log = "$port\Data\Logs\Game-last.log"
+Ok (Until 40 { Test-Path $log }) 'compiles by itself'
+Ok ((Get-Content "$work\args.txt" -Raw).Trim() -eq "GameEditor Win64 Development `"-Project=$game\Game.uproject`" -WaitMutex") 'passes the right project to Unreal'
+Start-Sleep 2
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+try {
+  Add-Type 'using System;using System.Runtime.InteropServices;public class W{[DllImport("user32.dll")]public static extern bool PrintWindow(IntPtr h,IntPtr d,uint f);[DllImport("user32.dll")]public static extern bool GetWindowRect(IntPtr h,out R r);public struct R{public int l,t,r,b;}}'
+  $r = New-Object W+R; [void][W]::GetWindowRect($p.MainWindowHandle, [ref]$r); $b = New-Object Drawing.Bitmap ($r.r - $r.l), ($r.b - $r.t); $g = [Drawing.Graphics]::FromImage($b); $h = $g.GetHdc(); [void][W]::PrintWindow($p.MainWindowHandle, $h, 2); $g.ReleaseHdc($h)
+  $b.Save("$PWD\out\shot.png"); Write-Host "SHOT $([Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\out\shot.png")))"
+} catch { Write-Host "No picture: $_" }
+Compress-Archive "$work\new\*" "$scan\Game v2.zip"
+Ok (Until 60 { Test-Path "$scan\Game v2 compiled.zip" }) 'finds an update, adds it, compiles and renames it'
+Ok ((Get-Content "$game\Source\Game\A.cpp") -eq 'fixed' -and (Get-Content "$game\Saved\save.sav") -eq 'mine') 'new code is in and the save is untouched'
+Ok (!(Test-Path "$port\Data\crash.txt")) 'no crashes'
+Shut $p
+Ok (!(Test-Path $key) -and !(Test-Path "$env:LOCALAPPDATA\PitCrew")) 'portable: nothing left in Windows after running'
+
+Ok ((Setup '/S') -eq 0) 'install: setup finishes'
+Ok ((Test-Path "$dir\PitCrew.exe") -and (Test-Path $menu) -and (Test-Path $desk)) 'install: app and shortcuts are there'
+Ok ((Get-ItemProperty $key).DisplayVersion -eq $ver -and (Get-ItemProperty $key).InstallLocation -eq $dir) 'install: listed in Windows'
+Set-ItemProperty $key DisplayVersion '0.0.1'
+$p = Start-Process "$dir\PitCrew.exe" -PassThru; Ok ((Title $p) -eq 'Pit Crew') 'install: opens'
+Ok ((Get-ItemProperty $key).DisplayVersion -eq $ver) 'install: listed version follows updates'
+Shut $p
+Ok ((Setup '/S') -eq 0 -and (Test-Path "$dir\Data\settings.txt")) 'install: running setup again keeps settings'
+Start-Process "$dir\Uninstall.exe" '/S' -Wait
+Ok (Until 20 { !(Test-Path $key) }) 'uninstall: finishes'
+Ok (!(Test-Path $menu) -and !(Test-Path $desk) -and !(Test-Path "$dir\PitCrew.exe")) 'uninstall: app and shortcuts are gone'
+Ok (Test-Path "$dir\Data\settings.txt") 'uninstall: settings and backups are kept unless you say otherwise'
+if ($script:bad) { throw "$script:bad Windows checks failed." }
+Write-Host 'ALL WINDOWS CHECKS PASS'

@@ -1,0 +1,723 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Specialized;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+
+namespace PitCrew
+{
+    static class Ui
+    {
+        public static readonly Color Back = Color.FromArgb(22, 24, 28), Panel = Color.FromArgb(32, 35, 41), Line = Color.FromArgb(62, 67, 77),
+            Text = Color.FromArgb(236, 238, 241), Dim = Color.FromArgb(164, 170, 181), Amber = Color.FromArgb(255, 176, 32), Green = Color.FromArgb(62, 207, 104), Red = Color.FromArgb(255, 92, 80);
+        public static float K = 1;
+        public static int S(int n) { return (int)Math.Round(n * K); }
+        public static Font F(float pt, FontStyle s = FontStyle.Regular) { return new Font("Segoe UI", pt, s, GraphicsUnit.Point); }
+        public static GraphicsPath Round(Rectangle r, int d)
+        {
+            var p = new GraphicsPath(); p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); p.CloseFigure(); return p;
+        }
+    }
+
+    class Btn : Button
+    {
+        public bool Main; bool over, down;
+        public Btn(string text, bool main, Action click)
+        {
+            Text = text; Main = main; Font = Ui.F(9.75f, main ? FontStyle.Bold : FontStyle.Regular); AutoSize = false; Margin = new Padding(0, 0, Ui.S(8), 0); Cursor = Cursors.Hand;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            Click += (s, e) => click(); Fit();
+        }
+        public void Fit() { Size = new Size(TextRenderer.MeasureText(Text.Replace("&", ""), Font).Width + Ui.S(26), Ui.S(34)); }
+        protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); if (Font != null) Fit(); }
+        protected override void OnMouseEnter(EventArgs e) { over = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { over = down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.Clear(Parent == null ? Ui.Back : Parent.BackColor);
+            Color fill = Main ? (over ? Color.FromArgb(255, 193, 77) : Ui.Amber) : (over ? Color.FromArgb(56, 61, 70) : Color.FromArgb(43, 47, 55));
+            if (down) fill = ControlPaint.Dark(fill, 0.02f);
+            Color ink = Main ? Color.FromArgb(28, 22, 8) : Ui.Text;
+            if (!Enabled) { fill = Color.FromArgb(36, 39, 45); ink = Color.FromArgb(112, 118, 128); }
+            using (var p = Ui.Round(new Rectangle(0, 0, Width - 1, Height - 1), Ui.S(8))) using (var b = new SolidBrush(fill)) { g.FillPath(b, p); if (Focused && ShowFocusCues) using (var n = new Pen(Ui.Text)) g.DrawPath(n, p); }
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, ink, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | (ShowKeyboardCues ? 0 : TextFormatFlags.HidePrefix));
+        }
+    }
+
+    enum Light { Idle, Staged, Busy, Green, Red }
+
+    /// <summary>A drag strip starting tree: ambers run while it compiles, then green or red.</summary>
+    class Tree : Control
+    {
+        Light state; int step; public double Part = -1;
+        public Tree() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true); TabStop = false; }
+        public Light State { get { return state; } set { state = value; Invalidate(); } }
+        public void Tick() { if (state == Light.Busy) { step++; Invalidate(); } }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.Clear(Ui.Back);
+            int w = Ui.S(74), h = Height - 1, x = 0;
+            using (var p = Ui.Round(new Rectangle(x, 0, w, h), Ui.S(14))) using (var b = new SolidBrush(Ui.Panel)) g.FillPath(b, p);
+            float cell = h / 5.35f, d = Math.Min(cell * .74f, Ui.S(26));
+            float y = cell * .42f;
+            for (int i = 0; i < 2; i++) Bulb(g, x + w / 2f + (i == 0 ? -1 : 1) * Ui.S(13), y, Ui.S(10), Color.FromArgb(214, 226, 255), state != Light.Idle);
+            for (int i = 0; i < 3; i++)
+                Bulb(g, x + w / 2f, cell * (1.35f + i), d, Ui.Amber, state == Light.Busy && (Part >= 0 ? Part * 3 > i && (Part * 3 >= i + 1 || step % 2 == 0) : step % 4 > i));
+            Bulb(g, x + w / 2f, cell * 4.45f, d, state == Light.Red ? Ui.Red : Ui.Green, state == Light.Green || state == Light.Red);
+        }
+        static void Bulb(Graphics g, float cx, float cy, float d, Color c, bool on)
+        {
+            if (on) for (int i = 3; i > 0; i--) using (var b = new SolidBrush(Color.FromArgb(26, c))) { float r = d + i * d * .22f; g.FillEllipse(b, cx - r / 2, cy - r / 2, r, r); }
+            using (var b = new SolidBrush(on ? c : Color.FromArgb(c.R / 6 + 24, c.G / 6 + 24, c.B / 6 + 26))) g.FillEllipse(b, cx - d / 2, cy - d / 2, d, d);
+        }
+    }
+
+    class Bar : Control
+    {
+        double v; public double Value { get { return v; } set { v = value; Invalidate(); } }
+        public Bar() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true); TabStop = false; }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Ui.Panel);
+            using (var b = new SolidBrush(Ui.Amber)) e.Graphics.FillRectangle(b, 0, 0, (float)(Width * Math.Max(0, Math.Min(1, v))), Height);
+        }
+    }
+
+    class DropBox : Panel
+    {
+        public bool Hot; public DropBox() { DoubleBuffered = true; ResizeRedraw = true; BackColor = Ui.Back; }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e); e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var p = Ui.Round(new Rectangle(1, 1, Width - 3, Height - 3), Ui.S(12))) using (var n = new Pen(Hot ? Ui.Amber : Ui.Line, Ui.S(Hot ? 2 : 1)) { DashStyle = DashStyle.Dash }) e.Graphics.DrawPath(n, p);
+        }
+    }
+
+    class ErrorList : ListBox
+    {
+        readonly Font a = Ui.F(9.75f, FontStyle.Bold), b = Ui.F(9.75f);
+        public ErrorList() { DrawMode = DrawMode.OwnerDrawVariable; BorderStyle = BorderStyle.None; BackColor = Ui.Panel; ForeColor = Ui.Text; IntegralHeight = false; Font = b; }
+        const TextFormatFlags Wrap = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl;
+        protected override void OnMeasureItem(MeasureItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= Items.Count) return;
+            int h = TextRenderer.MeasureText(e.Graphics, ((Problem)Items[e.Index]).Text, b, new Size(Math.Max(100, ClientSize.Width - Ui.S(48)), 9999), Wrap).Height;
+            e.ItemHeight = Math.Min(250, h + a.Height + Ui.S(16));
+        }
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= Items.Count) return;
+            var q = (Problem)Items[e.Index]; var r = e.Bounds; bool sel = (e.State & DrawItemState.Selected) != 0;
+            using (var k = new SolidBrush(sel ? Color.FromArgb(50, 55, 64) : Ui.Panel)) e.Graphics.FillRectangle(k, r);
+            string name; try { name = Path.GetFileName(q.File.Replace('\\', '/')); } catch (ArgumentException) { name = q.File; }
+            string head = (name == "" ? "Unreal" : name) + (q.Line > 0 ? "  line " + q.Line : "") + (q.Code == "" ? "" : "  " + q.Code);
+            int x = r.X + Ui.S(14), w = r.Width - Ui.S(28);
+            TextRenderer.DrawText(e.Graphics, head, a, new Rectangle(x, r.Y + Ui.S(6), w, a.Height + 2), Ui.Red, TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(e.Graphics, q.Text, b, new Rectangle(x, r.Y + Ui.S(6) + a.Height, w, r.Height - a.Height - Ui.S(8)), Ui.Text, Wrap);
+        }
+        int lastW;
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (Items.Count == 0 || Width == lastW) return; lastW = Width;
+            var all = Items.Cast<object>().ToArray(); int s = SelectedIndex; BeginUpdate(); Items.Clear(); Items.AddRange(all); SelectedIndex = s; EndUpdate();
+        }
+    }
+
+    class Main : Form
+    {
+        readonly Settings set = new Settings(Path.Combine(Sys.Home, "settings.txt"));
+        readonly System.Windows.Forms.Timer clock = new System.Windows.Forms.Timer { Interval = 500 };
+        readonly NotifyIcon tray = new NotifyIcon();
+        readonly Tree tree = new Tree(); readonly Bar bar = new Bar(); readonly DropBox drop = new DropBox();
+        readonly Label title = new Label(), sub = new Label(), head = new Label(), info = new Label(), dropText = new Label();
+        readonly ErrorList errors = new ErrorList(); readonly TextBox log = new TextBox(); readonly Label empty = new Label();
+        readonly Btn choose, compile, open, copy, browse, paste, undo, tabErr, tabLog;
+        readonly LinkLabel update = new LinkLabel(); Update fresh; bool checking; DateTime nextCheck = DateTime.MinValue;
+        readonly StringBuilder pending = new StringBuilder();
+
+        Project p; string engine; Builder builder; Thread buildThread; Result last;
+        string fp, failedFp; DateTime changed = DateTime.MinValue; bool scanning, busy, forced, exiting, trayTold, showLog; int ticks;
+        string found; bool foundOld; readonly HashSet<string> ignored = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        DateTime closeAsked = DateTime.MinValue, started; string buildFp;
+
+        static Label Style(Label l, float pt, Color c, bool bold) { l.Font = Ui.F(pt, bold ? FontStyle.Bold : FontStyle.Regular); l.ForeColor = c; l.AutoSize = false; l.Dock = DockStyle.Fill; l.AutoEllipsis = true; l.UseMnemonic = false; l.Margin = Padding.Empty; l.TextAlign = ContentAlignment.MiddleLeft; return l; }
+        static TableLayoutPanel Table(params int[] rows)
+        {
+            var t = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, ColumnCount = 1, RowCount = rows.Length };
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            foreach (int r in rows) t.RowStyles.Add(r == 0 ? new RowStyle(SizeType.Percent, 100) : new RowStyle(SizeType.Absolute, Ui.S(r)));
+            return t;
+        }
+        static FlowLayoutPanel Flow(params Control[] c) { var f = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, WrapContents = false }; f.Controls.AddRange(c); return f; }
+
+        public Main()
+        {
+            Text = Updater.Installed(Application.ExecutablePath) ? "Pit Crew" : "Pit Crew (portable)"; BackColor = Ui.Back; ForeColor = Ui.Text; Font = Ui.F(9.75f); AutoScaleMode = AutoScaleMode.None; KeyPreview = true; AllowDrop = true; DoubleBuffered = true;
+            var area = Screen.PrimaryScreen.WorkingArea;
+            ClientSize = new Size(Math.Min(Ui.S(860), area.Width - 40), Math.Min(Ui.S(744), area.Height - 60)); MinimumSize = new Size(Math.Min(Ui.S(850), area.Width), Math.Min(Ui.S(600), area.Height)); StartPosition = FormStartPosition.CenterScreen;
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { Icon = SystemIcons.Application; }
+
+            choose = new Btn("Choose project", false, ChooseMenu); compile = new Btn("Compile now", true, CompileOrStop); open = new Btn("Open in Unreal", false, OpenUnreal);
+            copy = new Btn("Copy errors for Claude", false, CopyErrors); browse = new Btn("Browse...", false, Browse); paste = new Btn("Paste", false, () => PasteFiles(true));
+            undo = new Btn("Undo last update", false, Undo); tabErr = new Btn("Problems", false, () => Tab(false)); tabLog = new Btn("Full log", false, () => Tab(true));
+
+            // these two live in Windows, not in our folder: show what this PC really has, and follow the program if it was moved
+            try { using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")) set.Flag("startup", (object)(k != null && k.GetValue("PitCrew") != null)); if (set.Flag("startup", false)) StartWithWindows(true); } catch (Exception) { }
+            try { bool on = File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.SendTo), "Pit Crew.lnk")); set.Flag("sendto", (object)on); if (on) SendTo(true); } catch (Exception) { }
+
+            var root = Table(58, 196, 74, 44, 0, 96, 24); root.Padding = new Padding(Ui.S(22), Ui.S(14), Ui.S(22), Ui.S(10));
+            // project
+            var top = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = Padding.Empty }; top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); top.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            var names = Table(30, 22); names.Controls.Add(Style(title, 14, Ui.Text, true), 0, 0); names.Controls.Add(Style(sub, 9, Ui.Dim, false), 0, 1);
+            choose.Margin = new Padding(Ui.S(10), Ui.S(4), 0, 0); top.Controls.Add(names, 0, 0); top.Controls.Add(choose, 1, 0);
+            // status
+            var mid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = Padding.Empty }; mid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Ui.S(96))); mid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); mid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            tree.Dock = DockStyle.Fill; tree.Margin = new Padding(0, Ui.S(6), 0, Ui.S(12));
+            var st = Table(8, 46, 0, 18, 46); st.Controls.Add(Style(head, 20, Ui.Text, true), 0, 1); st.Controls.Add(Style(info, 10, Ui.Dim, false), 0, 2); info.TextAlign = ContentAlignment.TopLeft; info.AutoEllipsis = false; info.Padding = new Padding(Ui.S(3), 0, 0, 0);
+            bar.Dock = DockStyle.Top; bar.Height = Ui.S(5); bar.Margin = new Padding(Ui.S(3), Ui.S(4), 0, 0); st.Controls.Add(bar, 0, 3);
+            st.Controls.Add(Flow(compile, open, copy), 0, 4); mid.Controls.Add(tree, 0, 0); mid.Controls.Add(st, 1, 0);
+            // drop area
+            drop.Dock = DockStyle.Fill; drop.Margin = new Padding(0, 0, 0, Ui.S(8));
+            var dt = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Color.Transparent, Padding = new Padding(Ui.S(16), Ui.S(15), Ui.S(8), 0) }; dt.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); dt.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            Style(dropText, 10, Ui.Text, false); dropText.Dock = DockStyle.Top; dropText.Height = Ui.S(34);
+            var df = Flow(browse, paste); df.Dock = DockStyle.None; df.AutoSize = true; dt.Controls.Add(dropText, 0, 0); dt.Controls.Add(df, 1, 0); drop.Controls.Add(dt);
+            // results
+            var tabs = Flow(tabErr, tabLog, undo); tabs.Padding = new Padding(0, Ui.S(3), 0, 0);
+            var box = new Panel { Dock = DockStyle.Fill, BackColor = Ui.Panel, Margin = Padding.Empty, Padding = new Padding(Ui.S(2)) };
+            errors.Dock = DockStyle.Fill; log.Dock = DockStyle.Fill; log.Multiline = true; log.ReadOnly = true; log.WordWrap = false; log.ScrollBars = ScrollBars.Both; log.BorderStyle = BorderStyle.None; log.BackColor = Ui.Panel; log.ForeColor = Ui.Dim; log.Font = new Font("Consolas", 9f); log.MaxLength = int.MaxValue; log.Visible = false;
+            Style(empty, 10, Ui.Dim, false); empty.TextAlign = ContentAlignment.MiddleCenter; empty.BackColor = Ui.Panel;
+            box.Controls.Add(empty); box.Controls.Add(errors); box.Controls.Add(log);
+            errors.DoubleClick += (s, e) => OpenFile(); errors.Visible = false;
+            // options
+            var opts = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = new Padding(0, Ui.S(8), 0, 0) };
+            opts.Controls.AddRange(new Control[] {
+                Opt("Compile when files change", "auto", true, null), Opt("Scan my folders for updates", "scan", true, on => { if (!on) { found = null; ShowDrop(); } }),
+                Opt("Add what it finds without asking", "addAuto", false, on => { if (on && !Ask("Updates for your project that show up in your scanned folders will be copied in and compiled without asking.\n\nCompiling runs code from those files, so only scan folders where you know what gets saved. The old files are still backed up each time.")) throw new OperationCanceledException(); }),
+                Opt("Add \"compiled\" to the name when done", "mark", true, null),
+                Opt("Open Unreal when done", "openAfter", false, null), Opt("Also check Blueprints", "blueprints", false, null),
+                Opt("Start with Windows", "startup", false, StartWithWindows), Opt("Add to right-click \"Send to\"", "sendto", false, SendTo) });
+            var fold = new Btn("Folders to scan...", false, PickFolders); fold.Height = Ui.S(28); opts.Controls.Add(fold);
+            root.Controls.Add(top, 0, 0); root.Controls.Add(mid, 0, 1); root.Controls.Add(drop, 0, 2); root.Controls.Add(tabs, 0, 3); root.Controls.Add(box, 0, 4); root.Controls.Add(opts, 0, 5);
+            var foot = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, WrapContents = false };
+            foot.Controls.Add(new Label { Text = "Version " + Updater.Current, AutoSize = true, ForeColor = Ui.Dim, Font = Ui.F(9), Margin = new Padding(0, Ui.S(3), Ui.S(10), 0) });
+            update.Text = "Check for updates"; update.AutoSize = true; update.Font = Ui.F(9); update.LinkColor = update.ActiveLinkColor = Ui.Amber; update.LinkBehavior = LinkBehavior.HoverUnderline; update.Margin = new Padding(0, Ui.S(3), 0, 0); update.UseMnemonic = false;
+            update.LinkClicked += (s, e) => { if (fresh != null) InstallUpdate(); else CheckUpdate(true); };
+            foot.Controls.Add(update); root.Controls.Add(foot, 0, 6);
+            Controls.Add(root);
+
+            tray.Icon = Icon; tray.Text = "Pit Crew"; tray.Visible = true; tray.DoubleClick += (s, e) => Surface(); tray.BalloonTipClicked += (s, e) => Surface();
+            tray.ContextMenuStrip = new ContextMenuStrip();
+            tray.ContextMenuStrip.Items.Add("Open Pit Crew", null, (s, e) => Surface()); tray.ContextMenuStrip.Items.Add("Compile now", null, (s, e) => { if (builder == null) CompileOrStop(); }); tray.ContextMenuStrip.Items.Add("Exit", null, (s, e) => { exiting = true; Close(); });
+
+            if (set["folders"] == "") Folders = new[] { Downloads() };
+            Tab(false); ShowDrop(); Say(Light.Idle, "Choose your project", "Drop its .uproject file anywhere on this window, or press Choose project.");
+            string lp = Sys.OnThisDrive(set["project"], Application.StartupPath); if (lp != "") { if (File.Exists(lp)) UseProject(lp); else Say(Light.Idle, "Your project has moved", "It used to be at " + lp + ". Drop its .uproject file here to choose it again."); }
+            Buttons(); clock.Tick += (s, e) => Tick(); clock.Start();
+        }
+
+        CheckBox Opt(string text, string key, bool def, Action<bool> act)
+        {
+            var c = new CheckBox { Text = text, Checked = set.Flag(key, def), AutoSize = false, Size = new Size(Ui.S(262), Ui.S(28)), Margin = Padding.Empty, ForeColor = Ui.Text, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand, UseMnemonic = false };
+            c.FlatAppearance.BorderColor = Ui.Dim; c.FlatAppearance.CheckedBackColor = Color.FromArgb(120, 84, 16); c.FlatAppearance.MouseOverBackColor = Ui.Panel;
+            bool undoing = false;
+            c.CheckedChanged += (s, e) =>
+            {
+                if (undoing) return;
+                try { if (act != null) act(c.Checked); set.Flag(key, (object)c.Checked); }
+                catch (OperationCanceledException) { undoing = true; c.Checked = !c.Checked; undoing = false; }
+                catch (Exception x) { undoing = true; c.Checked = !c.Checked; undoing = false; Warn("Windows didn't allow that change.\n\n" + x.Message); }
+            };
+            return c;
+        }
+
+        // ---- small helpers
+
+        void Warn(string m) { MessageBox.Show(this, m, "Pit Crew", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        bool Ask(string m) { return MessageBox.Show(this, m, "Pit Crew", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK; }
+        void Say(Light l, string h, string i) { if (tree.State != l) tree.State = l; if (head.Text != h) head.Text = h; if (info.Text != i) info.Text = i; string t = "Pit Crew: " + h; tray.Text = t.Length > 62 ? t.Substring(0, 62) : t; }
+        void Post(Action a) { try { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); } catch (InvalidOperationException) { } }
+        public void Surface() { Show(); ShowInTaskbar = true; if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); }
+        void Notify(string t, string m, ToolTipIcon i) { if (!Visible || WindowState == FormWindowState.Minimized || Form.ActiveForm != this) tray.ShowBalloonTip(6000, t, m, i); }
+
+        void Tab(bool l)
+        {
+            showLog = l; log.Visible = l; bool any = errors.Items.Count > 0; errors.Visible = !l && any; empty.Visible = !l && !any;
+            empty.Text = last == null ? "Anything that stops the compile shows up here." : last.Ok ? "No problems." : last.Stopped ? "Stopped before it finished." : "No clear error line was found. Press Full log to see everything Unreal said.";
+            tabErr.Text = any ? "Problems (" + errors.Items.Count + ")" : "Problems"; tabErr.ForeColor = tabLog.ForeColor = Ui.Text;
+            tabErr.Font = Ui.F(9.75f, l ? FontStyle.Regular : FontStyle.Bold); tabLog.Font = Ui.F(9.75f, l ? FontStyle.Bold : FontStyle.Regular); tabErr.Fit(); tabLog.Fit();
+        }
+
+        void Buttons()
+        {
+            bool ready = p != null && !busy, building = builder != null;
+            compile.Text = building ? "Stop" : "Compile now"; compile.Enabled = building || ready; choose.Enabled = browse.Enabled = paste.Enabled = !busy && !building;
+            open.Enabled = ready && !building; copy.Visible = last != null && !last.Ok && !last.Stopped && !building;
+            undo.Visible = p != null && Intake.LastBackup(p) != null; undo.Enabled = ready && !building; bar.Visible = building;
+        }
+
+        void ShowDrop()
+        {
+            drop.Hot = found != null; drop.Invalidate();
+            dropText.Text = found != null ? (foundOld ? "Found: " : "New: ") + Path.GetFileName(found) + (foundOld ? " (already in the folder)" : "") : "Drop a zip, folder or code files here to add them";
+            browse.Text = found != null ? "Add it" : "Browse..."; paste.Text = found != null ? "Ignore" : "Paste"; browse.Main = found != null; browse.Invalidate();
+        }
+
+        // ---- project
+
+        void UseProject(string file)
+        {
+            try { p = Project.Load(file); } catch (Exception x) { Warn(x.Message); return; }
+            engine = Engine.Find(p); string own = set["engine|" + p.Association]; if (engine == null && Engine.Valid(own)) engine = own;
+            set["project"] = p.File;
+            var rec = new[] { p.File }.Concat(set["recent"].Split('|')).Where(f => f != "").Distinct(StringComparer.OrdinalIgnoreCase).Take(8); set["recent"] = string.Join("|", rec.ToArray());
+            title.Text = p.Name; string v = engine == null ? "Unreal not found" : "Unreal " + Engine.Version(engine);
+            sub.Text = v + "   " + p.Dir; fp = null; failedFp = null; last = null; found = null; forced = false; ignored.Clear(); errors.Items.Clear(); log.Clear(); Tab(false); ShowDrop();
+            if (engine == null) Say(Light.Red, "Unreal " + p.Association + " not found", "Press Compile now and show Pit Crew the folder it's installed in, for example D:\\SteamLibrary\\UE_" + p.Association + ".");
+            else Say(Light.Staged, "Checking your files", "");
+            Buttons();
+        }
+
+        bool NeedEngine()
+        {
+            if (Engine.Valid(engine)) return true;
+            using (var d = new FolderBrowserDialog { Description = "Choose the folder Unreal " + p.Association + " is installed in. It has a folder named Engine inside." })
+                while (d.ShowDialog(this) == DialogResult.OK)
+                {
+                    foreach (var c in new[] { d.SelectedPath, Path.GetDirectoryName(d.SelectedPath), Path.Combine(d.SelectedPath, "UE_" + p.Association) })
+                        if (Engine.Valid(c)) { set["engine|" + p.Association] = c; UseProject(p.File); return true; }
+                    Warn("Unreal isn't in that folder. Pick the one with a folder named Engine inside, such as UE_" + p.Association + ".");
+                }
+            return false;
+        }
+
+        void ChooseMenu()
+        {
+            var m = new ContextMenuStrip(); var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in set["recent"].Split('|').Concat(Nearby()).Where(f => f != "" && File.Exists(f)).Take(16))
+                if (seen.Add(f)) { string g = f; m.Items.Add((Path.GetFileNameWithoutExtension(f) + "   (" + Path.GetDirectoryName(f) + ")").Replace("&", "&&"), null, (s, e) => UseProject(g)); }
+            if (m.Items.Count > 0) m.Items.Add(new ToolStripSeparator());
+            m.Items.Add("Browse for a .uproject file...", null, (s, e) => { using (var d = new OpenFileDialog { Filter = "Unreal project|*.uproject", Title = "Choose your Unreal project" }) if (d.ShowDialog(this) == DialogResult.OK) UseProject(d.FileName); });
+            m.Show(choose, new Point(0, choose.Height));
+        }
+
+        IEnumerable<string> Nearby()
+        {
+            var list = new List<string>();
+            foreach (var r in new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Unreal Projects") }.Concat(Folders))
+                try { if (Directory.Exists(r)) foreach (var d in Directory.GetDirectories(r)) { list.AddRange(Directory.GetFiles(d, "*.uproject")); } } catch (Exception) { }
+            return list;
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid id, uint flags, IntPtr token, out IntPtr path);
+        static string Downloads()
+        {
+            string t = Environment.GetEnvironmentVariable("PITCREW_DOWNLOADS"); if (t != null) return t;
+            try { IntPtr q; if (Sys.Windows && SHGetKnownFolderPath(new Guid("374DE290-123F-4565-9164-39C4925E467B"), 0, IntPtr.Zero, out q) == 0) { string s = Marshal.PtrToStringUni(q); Marshal.FreeCoTaskMem(q); return s; } } catch (Exception) { }
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        }
+
+        // ---- the loop
+
+        void Tick()
+        {
+            ticks++; tree.Tick(); Inbox(); if (DateTime.UtcNow > nextCheck) CheckUpdate(false);
+            if (pending.Length > 0) lock (pending) { log.AppendText(pending.ToString()); pending.Clear(); }
+            if (builder != null) { var t = DateTime.Now - started; if (ticks % 2 == 0) info.Text = Since(t) + (tree.Part >= 0 ? ", " + (int)(tree.Part * 100) + "% done" : ", getting ready"); return; }
+            if (p == null || busy || scanning || ticks % 4 != 0) return;
+            scanning = true; var q = p; bool dl = set.Flag("scan", true) && (found == null || foundOld); var where = Folders; var from = where.ToDictionary(x => x, x => Ticks("since|" + x), StringComparer.OrdinalIgnoreCase);
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                string f = null, err = null; Intake.Find d = null; bool un = false;
+                try { un = Engine.IsRunning(); f = q.Fingerprint(); if (dl) { string[] skip; lock (ignored) skip = ignored.ToArray(); d = Intake.Newest(q, where, x => from[x], skip); } } catch (Exception x) { err = x.Message; }
+                Post(() => { scanning = false; if (q == p && !busy && builder == null) Looked(f, d, un, err); });
+            });
+        }
+
+        // ---- scanned folders
+
+        string[] Folders
+        {
+            get { return set["folders"].Split('|').Where(x => x != "" && x != "-").ToArray(); }
+            set
+            {
+                var old = Folders; bool first = set["folders"] == "";
+                foreach (var f in value.Except(old, StringComparer.OrdinalIgnoreCase)) { set["added|" + f] = DateTime.UtcNow.Ticks.ToString(); set["since|" + f] = first ? DateTime.UtcNow.Ticks.ToString() : "0"; }
+                set["folders"] = value.Length == 0 ? "-" : string.Join("|", value);
+            }
+        }
+        DateTime Ticks(string key) { long n; long.TryParse(set[key], out n); return new DateTime(Math.Max(0, n), DateTimeKind.Utc); }
+
+        void PickFolders()
+        {
+            using (var w = new Form { Text = "Folders to scan", BackColor = Ui.Back, ForeColor = Ui.Text, Font = Font, AutoScaleMode = AutoScaleMode.None, ClientSize = new Size(Ui.S(600), Ui.S(360)), StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.FixedDialog, AllowDrop = true })
+            {
+                var list = new ListBox { Dock = DockStyle.Fill, BackColor = Ui.Panel, ForeColor = Ui.Text, BorderStyle = BorderStyle.None, IntegralHeight = false, HorizontalScrollbar = true, Margin = new Padding(0, 0, 0, Ui.S(12)), SelectionMode = SelectionMode.MultiExtended };
+                list.Items.AddRange(Folders);
+                Action<string> put = f => { f = Path.GetFullPath(f); if (Directory.Exists(f) && !list.Items.Cast<string>().Contains(f, StringComparer.OrdinalIgnoreCase)) list.Items.Add(f); };
+                Action take = () => { foreach (var o in list.SelectedItems.Cast<object>().ToArray()) list.Items.Remove(o); };
+                w.DragEnter += (s, e) => e.Effect = Dropped(e) != null ? DragDropEffects.Link | DragDropEffects.Copy : DragDropEffects.None;
+                w.DragDrop += (s, e) => { foreach (var f in Dropped(e) ?? new string[0]) put(f); };
+                list.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete) take(); };
+                var ok = new Btn("Save", true, () => w.DialogResult = DialogResult.OK); var no = new Btn("Cancel", false, () => w.DialogResult = DialogResult.Cancel);
+                var add = new Btn("Add folder...", false, () => { using (var d = new FolderBrowserDialog { Description = "Choose a folder to scan for updates to your project" }) if (d.ShowDialog(w) == DialogResult.OK) put(d.SelectedPath); });
+                var t = Table(66, 0, 40); t.Padding = new Padding(Ui.S(20), Ui.S(12), Ui.S(20), Ui.S(14));
+                var why = Style(new Label(), 10, Ui.Dim, false); why.AutoEllipsis = false; why.TextAlign = ContentAlignment.TopLeft; why.Text = "Pit Crew looks here for zips, unpacked copies and code files that belong to the project you have open. You can also drop folders on this window.";
+                t.Controls.Add(why, 0, 0); t.Controls.Add(list, 0, 1); t.Controls.Add(Flow(ok, no, add, new Btn("Remove", false, take)), 0, 2); w.Controls.Add(t); w.CancelButton = no;
+                if (w.ShowDialog(this) != DialogResult.OK) return;
+                Folders = list.Items.Cast<string>().ToArray(); found = null; ShowDrop();
+            }
+        }
+
+        /// <summary>Once the project is compiled, whatever was added gets "compiled" on the end of its name.</summary>
+        void MarkDone()
+        {
+            string key = "mark|" + p.File, v = set[key]; if (v == "") return;
+            set[key] = ""; if (!set.Flag("mark", true)) return;
+            var bad = new List<string>();
+            foreach (var f in v.Split('|')) try { string to = Intake.Mark(f, p, Folders); if (to != null) lock (ignored) ignored.Add(to); } catch (Exception) { bad.Add(Path.GetFileName(f)); }
+            if (bad.Count > 0) tray.ShowBalloonTip(6000, "Couldn't rename " + bad[0], "It's open in another program. Your game compiled fine.", ToolTipIcon.Warning);
+        }
+
+        void Looked(string f, Intake.Find d, bool unreal, string err)
+        {
+            if (err != null) { Say(Light.Red, "Can't read the project", err); fp = null; return; }
+            if (d != null && d.Path != found)
+            {
+                string home = Path.GetDirectoryName(d.Path); foundOld = d.When < Ticks("added|" + home);
+                if (set.Flag("addAuto", false) && !foundOld && engine != null)
+                {
+                    if (unreal) { Say(Light.Staged, "Waiting for Unreal to close", Path.GetFileName(d.Path) + " goes in as soon as Unreal is closed."); return; }
+                    Take(new[] { d.Path }, true); return;
+                }
+                found = d.Path; ShowDrop(); Notify("New files for " + p.Name, Path.GetFileName(d.Path) + " is in " + Path.GetFileName(home) + ". Click to add it.", ToolTipIcon.Info);
+            }
+            if (engine == null) return;
+            if (f != fp) { fp = f; changed = DateTime.UtcNow; }
+            bool dirty = f != set["built|" + p.File];
+            if (!dirty && !forced) { MarkDone(); if (last == null || last.Ok) Say(Light.Green, "Ready to run", last == null ? "Everything is compiled. Pit Crew is watching for changes." : (last.UpToDate ? "Unreal says everything was already up to date." : "Compiled in " + Since(last.Took) + ".") + " Watching for changes."); else Failed(); return; }
+            bool auto = set.Flag("auto", true) && f != failedFp;
+            if (!forced && !auto) { if (f == failedFp) Failed(); else Say(Light.Staged, "Changes not compiled yet", "Automatic compiling is off. Press Compile now when you're ready."); return; }
+            if (unreal) { Say(Light.Staged, "Waiting for Unreal to close", "Your files changed. Compiling starts by itself as soon as Unreal is closed."); return; }
+            if (!forced && DateTime.UtcNow - changed < TimeSpan.FromSeconds(3)) { Say(Light.Staged, "Files are changing", "Starting in a moment."); return; }
+            Start();
+        }
+
+        void Failed()
+        {
+            if (last.Stopped) { Say(Light.Staged, "Stopped", "Press Compile now to start again, or change a file."); return; }
+            int n = errors.Items.Count; string h = last.Help != "" ? last.Help : n > 0 ? "Press Copy errors for Claude and paste them into the chat. It compiles again as soon as the files change." : "Press Copy errors for Claude to copy the end of the log.";
+            Say(Light.Red, n == 0 ? "It didn't compile" : n == 1 ? "1 problem to fix" : n + " problems to fix", h);
+        }
+
+        static string Since(TimeSpan t) { return t.TotalMinutes >= 1 ? (int)t.TotalMinutes + " min " + t.Seconds + " s" : Math.Max(1, (int)t.TotalSeconds) + " s"; }
+
+        void CompileOrStop()
+        {
+            if (builder != null) { var b = builder; compile.Enabled = false; ThreadPool.QueueUserWorkItem(_ => b.Stop()); return; }
+            if (p == null || busy || !NeedEngine()) return;
+            if (Engine.IsRunning()) { if (!CloseUnreal("Unreal has to be closed while your game compiles.")) return; forced = true; Say(Light.Staged, "Waiting for Unreal to close", "If Unreal asks, save your work there."); return; }
+            Start();
+        }
+
+        /// <summary>Asks first, then closes the windows the normal way, so Unreal can offer to save.</summary>
+        bool CloseUnreal(string why)
+        {
+            if (!Ask(why + "\n\nPress OK and Pit Crew will ask Unreal to close. If you have unsaved work, Unreal asks you to save it first.")) return false;
+            foreach (var q in Engine.Running()) using (q) try { q.CloseMainWindow(); } catch (Exception) { }
+            return true;
+        }
+
+        void Start()
+        {
+            forced = false; try { p.Refresh(); buildFp = p.Fingerprint(); } catch (Exception x) { Warn("The project can't be read.\n\n" + x.Message); return; }
+            var b = new Builder(p, engine); bool bp = set.Flag("blueprints", false); var q = p;
+            b.Line += s => { lock (pending) pending.Append(s).Append("\r\n"); };
+            b.Progress += (n, of) => Post(() => { if (of > 0) { bar.Value = tree.Part = (double)n / of; } });
+            errors.Items.Clear(); log.Clear(); lock (pending) pending.Clear(); last = null; bar.Value = 0; tree.Part = -1; started = DateTime.Now; builder = b;
+            Say(Light.Busy, "Compiling", "Getting ready"); Tab(showLog); empty.Text = "Compiling. Problems show up here if there are any."; Buttons();
+            buildThread = new Thread(() =>
+            {
+                Result r; try { r = b.Run(bp); } catch (Exception x) { r = new Result { Help = "The compile couldn't start. " + x.Message }; }
+                Post(() => Done(r, q));
+            }) { IsBackground = true }; buildThread.Start();
+        }
+
+        void Done(Result r, Project q)
+        {
+            builder = null; last = r; if (exiting) return;
+            foreach (var e in r.Problems) errors.Items.Add(e);
+            if (r.Ok) { set["built|" + q.File] = buildFp; failedFp = null; Say(Light.Green, "Ready to run", "Compiled in " + Since(r.Took) + ". Watching for changes."); System.Media.SystemSounds.Asterisk.Play(); Notify(q.Name + " is ready", "Compiled in " + Since(r.Took) + ".", ToolTipIcon.Info); }
+            else { failedFp = buildFp; Failed(); if (!r.Stopped) { System.Media.SystemSounds.Hand.Play(); Notify(q.Name + " didn't compile", head.Text + ". Click to see.", ToolTipIcon.Error); } }
+            Tab(r.Ok ? showLog : false); Buttons();
+            if (r.Ok && set.Flag("openAfter", false)) OpenUnreal();
+        }
+
+        void OpenUnreal()
+        {
+            if (p == null || !NeedEngine()) return;
+            if (Engine.IsRunning()) { Notify("Unreal is already open", "Use the window that's already there.", ToolTipIcon.Info); return; }
+            try { Process.Start(new ProcessStartInfo(Engine.Editor(engine, false), "\"" + p.File + "\"") { UseShellExecute = false, WorkingDirectory = p.Dir }); }
+            catch (Exception x) { Warn("Unreal didn't start.\n\n" + x.Message); }
+        }
+
+        void OpenFile()
+        {
+            var q = errors.SelectedItem as Problem; if (q == null) return;
+            try { if (File.Exists(q.File) && Sys.IsCode(q.File)) Process.Start(q.File); } catch (Exception x) { Warn("That file couldn't be opened.\n\n" + x.Message); }
+        }
+
+        void CopyErrors()
+        {
+            var sb = new StringBuilder("My Unreal project " + p.Name + " didn't compile (Unreal " + Engine.Version(engine) + ").\r\n\r\n");
+            foreach (var q in last.Problems.Take(25)) sb.Append(q.ToString().Replace(p.Dir + Path.DirectorySeparatorChar, "")).Append("\r\n");
+            if (last.Problems.Count > 25) sb.Append("...and " + (last.Problems.Count - 25) + " more\r\n");
+            if (last.Problems.Count == 0) { if (last.Help != "") sb.Append(last.Help + "\r\n"); if (last.Log != null) { var a = File.ReadAllLines(last.Log); foreach (var l in a.Skip(Math.Max(0, a.Length - 40))) sb.Append(l).Append("\r\n"); } }
+            try { Clipboard.SetText(sb.ToString()); info.Text = "Copied. Paste it into your Claude chat with Ctrl+V."; copy.Text = "Copied"; var t = new System.Windows.Forms.Timer { Interval = 2500 }; t.Tick += (s, e) => { copy.Text = "Copy errors for Claude"; t.Dispose(); }; t.Start(); }
+            catch (ExternalException) { Warn("Another program is using the clipboard. Try again in a moment."); }
+        }
+
+        // ---- bringing files in
+
+        void Browse()
+        {
+            if (found != null) { Take(new[] { found }); return; }
+            using (var d = new OpenFileDialog { Title = "Choose a zip, code files or a project", Multiselect = true, Filter = "Unreal files|*.zip;*.uproject;*.cpp;*.h;*.hpp;*.inl;*.c;*.cs;*.ini|All files|*.*", InitialDirectory = Downloads() })
+                if (d.ShowDialog(this) == DialogResult.OK) Take(d.FileNames);
+        }
+
+        void PasteFiles(bool button)
+        {
+            if (button && found != null) { lock (ignored) ignored.Add(found); set["since|" + Path.GetDirectoryName(found)] = DateTime.UtcNow.Ticks.ToString(); found = null; ShowDrop(); return; }
+            StringCollection c = null; try { if (Clipboard.ContainsFileDropList()) c = Clipboard.GetFileDropList(); } catch (ExternalException) { }
+            if (c == null || c.Count == 0) { Warn("There are no copied files to paste. In File Explorer, click a file or folder and press Ctrl+C, then come back and paste."); return; }
+            Take(c.Cast<string>().ToArray());
+        }
+
+        public void Take(string[] paths, bool quiet = false)
+        {
+            if (busy || builder != null) { Warn("Pit Crew is busy right now. Add the files again when it's finished."); return; }
+            busy = true; Buttons(); var q = p; Say(Light.Staged, "Looking at the files", ""); UseWaitCursor = true;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                Plan plan = null; string err = null;
+                try { plan = Intake.Make(paths, q); } catch (Exception x) { err = x.Message; }
+                Post(() => { UseWaitCursor = false; Planned(plan, err, paths, q, quiet); });
+            });
+        }
+
+        void Planned(Plan plan, string err, string[] paths, Project q, bool quiet)
+        {
+            if (quiet)
+            {
+                // nobody may be at the PC, so nothing here opens a question
+                if (err != null) { lock (ignored) foreach (var f in paths) ignored.Add(f); Finish(plan); tray.ShowBalloonTip(8000, "Couldn't add " + Path.GetFileName(paths[0]), err, ToolTipIcon.Warning); return; }
+                plan.AskSwitch = null; if (plan.Nothing) { Finish(plan); Seen(paths, q); return; }
+                Do(plan, paths, q); return;
+            }
+            if (plan != null && plan.AskSwitch != null)
+            {
+                var a = MessageBox.Show(this, "This folder is another copy of " + q.Name + ".\n\nYes: copy its files into the project that's open now.\nNo: open that copy instead.", "Pit Crew", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                if (a == DialogResult.No) plan.SwitchTo = plan.AskSwitch; else if (a == DialogResult.Cancel) { Finish(plan); return; }
+            }
+            if (err != null || plan.Nothing) { Finish(plan); if (err != null) Warn(err); else { Seen(paths, q); Info("These files are already in your project, so nothing had to change."); } return; }
+            if (plan.SwitchTo != null) { Finish(plan); UseProject(plan.SwitchTo); return; }
+            int rep = plan.Copies.Count(c => c.Replaces), add = plan.Copies.Count - rep, gone = plan.Removes.Count; var parts = new List<string>();
+            if (rep > 0) parts.Add("replace " + N(rep)); if (add > 0) parts.Add("add " + N(add)); if (gone > 0) parts.Add("remove " + N(gone) + " that the new version no longer has");
+            string list = parts.Count == 1 ? parts[0] : string.Join(", ", parts.Take(parts.Count - 1).ToArray()) + " and " + parts.Last();
+            string names = plan.Copies.Count + gone <= 6 ? "\n\n" + string.Join("\n", plan.Copies.Select(c => Sys.Rel(q.Dir, c.To)).Concat(plan.Removes.Select(r => Sys.Rel(q.Dir, r) + " (remove)")).ToArray()) : "";
+            if (!Ask("Add " + plan.What + " to " + q.Name + "?\n\nThis will " + list + "." + names + "\n\nThe old files are backed up, so you can undo it. Your Saved folder isn't touched.")) { Finish(plan); return; }
+            if (Engine.IsRunning())
+            {
+                if (!CloseUnreal("Unreal has to be closed before its files can be replaced.")) { Finish(plan); return; }
+                Say(Light.Staged, "Waiting for Unreal to close", "If Unreal asks, save your work there. The files go in right after."); closeAsked = DateTime.Now;
+                var t = new System.Windows.Forms.Timer { Interval = 1000 };
+                t.Tick += (s, e) =>
+                {
+                    if (!Engine.IsRunning()) { t.Dispose(); Do(plan, paths, q); }
+                    else if (DateTime.Now - closeAsked > TimeSpan.FromMinutes(3)) { t.Dispose(); Finish(plan); Warn("Unreal is still open, so nothing was changed. Close it and add the files again."); }
+                };
+                t.Start(); return;
+            }
+            Do(plan, paths, q);
+        }
+        static string N(int n) { return n == 1 ? "1 file" : n + " files"; }
+        void Info(string m) { MessageBox.Show(this, m, "Pit Crew", MessageBoxButtons.OK, MessageBoxIcon.Information); }
+
+        void Do(Plan plan, string[] paths, Project q)
+        {
+            Say(Light.Staged, "Copying files", "");
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                string err = null; try { Intake.Apply(plan, q); } catch (Exception x) { err = x.Message; }
+                Post(() => { Finish(plan); if (err != null) Warn(err); else { Seen(paths, q); Say(Light.Staged, "Files added", "Compiling next."); } });
+            });
+        }
+
+        void Seen(string[] paths, Project q)
+        {
+            lock (ignored) foreach (var f in paths) ignored.Add(f);
+            foreach (var f in Folders) set["since|" + f] = DateTime.UtcNow.Ticks.ToString();
+            // a whole new version takes over from an earlier one that never compiled; single files add to it
+            string key = "mark|" + q.File, was = set[key]; bool whole = paths.Any(f => Directory.Exists(f) || f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+            set[key] = string.Join("|", (whole ? new string[0] : was.Split('|')).Concat(paths).Where(f => f != "").Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
+            found = null; ShowDrop();
+        }
+
+        void Finish(Plan plan)
+        {
+            busy = false; if (plan != null && plan.Temp != null) ThreadPool.QueueUserWorkItem(_ => plan.Clean());
+            if (p != null) { try { p.Refresh(); } catch (Exception) { } if (engine != null) Say(Light.Staged, "Checking your files", ""); } else Say(Light.Idle, "Choose your project", "Drop its .uproject file anywhere on this window, or press Choose project.");
+            Buttons();
+        }
+
+        void Undo()
+        {
+            string b = p == null ? null : Intake.LastBackup(p); if (b == null) return;
+            if (Engine.IsRunning()) { Warn("Close Unreal first, then press Undo last update."); return; }
+            if (!Ask("Put back the files from before the last update?\n\nAny changes made to those same files since then are lost.")) return;
+            busy = true; Buttons(); var q = p; set["mark|" + q.File] = "";
+            ThreadPool.QueueUserWorkItem(_ => { string err = null; try { Intake.Restore(b, q); } catch (Exception x) { err = x.Message; } Post(() => { Finish(null); if (err != null) Warn("Not every file could be put back. The backup is still there, so you can try again.\n\n" + err); }); });
+        }
+
+        static string[] Dropped(DragEventArgs e) { return e.Data.GetDataPresent(DataFormats.FileDrop) ? e.Data.GetData(DataFormats.FileDrop) as string[] : null; }
+        protected override void OnDragEnter(DragEventArgs e) { bool ok = e.Data.GetDataPresent(DataFormats.FileDrop) && !busy && builder == null; e.Effect = ok ? DragDropEffects.Copy : DragDropEffects.None; if (ok) { drop.Hot = true; drop.Invalidate(); dropText.Text = "Let go to add them"; } base.OnDragEnter(e); }
+        protected override void OnDragLeave(EventArgs e) { ShowDrop(); base.OnDragLeave(e); }
+        // the answer waits until the drop is over, so File Explorer doesn't freeze behind our question
+        protected override void OnDragDrop(DragEventArgs e) { ShowDrop(); var f = Dropped(e); if (f != null) Post(() => { Activate(); Take(f); }); base.OnDragDrop(e); }
+        protected override bool ProcessCmdKey(ref Message m, Keys k)
+        {
+            if (k == (Keys.Control | Keys.V)) { if (!busy && builder == null) PasteFiles(false); return true; }
+            if (k == (Keys.Control | Keys.B) || k == Keys.F7) { if (builder == null) CompileOrStop(); return true; }
+            return base.ProcessCmdKey(ref m, k);
+        }
+
+        void Inbox()
+        {
+            string d = Sys.Inbox; if (!Directory.Exists(d)) return;
+            foreach (var f in Directory.GetFiles(d, "*.txt"))
+            {
+                string[] a; try { a = File.ReadAllLines(f); File.Delete(f); } catch (IOException) { continue; }
+                Surface(); if (a.Length > 0) { Take(a); return; }
+            }
+        }
+
+        // ---- new versions of Pit Crew itself
+
+        void CheckUpdate(bool asked)
+        {
+            nextCheck = DateTime.UtcNow.AddHours(12); if (checking || fresh != null) return;
+            checking = true; if (asked) update.Text = "Checking...";
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                Update u = null; string err = null; try { u = Updater.Check(); } catch (Exception x) { err = x.Message; }
+                Post(() =>
+                {
+                    checking = false; fresh = u; update.Text = u != null ? "Update to " + u.Version : "Check for updates";
+                    if (u != null) { if (asked) InstallUpdate(); } else if (asked) { if (err != null) Warn(err); else Info("You have the newest version."); }
+                });
+            });
+        }
+
+        void InstallUpdate()
+        {
+            if (busy || builder != null) { Warn("Your game is still compiling. Update Pit Crew when it's finished."); return; }
+            if (checking || !Ask("Update Pit Crew to " + fresh.Version + "?\n\n" + fresh.Notes + "\n\nIt closes and opens again by itself. Your settings and backups are kept.")) return;
+            checking = busy = true; Buttons(); update.Text = "Downloading..."; string exe = Application.ExecutablePath; var u = fresh;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                string err = null; try { Updater.Download(u, exe + ".new"); Updater.Swap(exe, exe + ".new"); } catch (Exception x) { err = x.Message; }
+                Post(() =>
+                {
+                    checking = busy = false; Buttons();
+                    if (err != null) { update.Text = "Update to " + u.Version; Warn("The update didn't go in, so you still have " + Updater.Current + ".\n\n" + err); return; }
+                    Process.Start(new ProcessStartInfo(exe, "--updated " + Process.GetCurrentProcess().Id) { UseShellExecute = false }); exiting = true; Close();
+                });
+            });
+        }
+
+        // ---- Windows
+
+        static void StartWithWindows(bool on)
+        {
+            using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+                if (on) k.SetValue("PitCrew", "\"" + Application.ExecutablePath + "\" --tray"); else k.DeleteValue("PitCrew", false);
+        }
+        static void SendTo(bool on)
+        {
+            string l = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.SendTo), "Pit Crew.lnk");
+            if (!on) { if (File.Exists(l)) File.Delete(l); return; }
+            var t = Type.GetTypeFromProgID("WScript.Shell"); object sh = Activator.CreateInstance(t);
+            object s = t.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, sh, new object[] { l }); var u = s.GetType();
+            u.InvokeMember("TargetPath", BindingFlags.SetProperty, null, s, new object[] { Application.ExecutablePath }); u.InvokeMember("Save", BindingFlags.InvokeMethod, null, s, null);
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (!exiting && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true; Hide();
+                if (!trayTold) { trayTold = true; tray.ShowBalloonTip(5000, "Pit Crew is still watching", "It's down here by the clock. Right-click it to exit.", ToolTipIcon.Info); }
+                return;
+            }
+            if (builder != null)
+            {
+                if (e.CloseReason == CloseReason.UserClosing && !Ask("Your game is still compiling. Stop it and exit?")) { exiting = false; e.Cancel = true; return; }
+                exiting = true; if (builder != null) builder.Stop();
+            }
+            tray.Visible = false; tray.Dispose(); base.OnFormClosing(e);
+        }
+    }
+
+    static class Program
+    {
+        [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int id);
+
+        [STAThread]
+        static void Main(string[] args)
+        {
+            int u = Array.IndexOf(args, "--updated"), id;      // let the version being replaced close first
+            if (u >= 0) { if (u + 1 < args.Length && int.TryParse(args[u + 1], out id)) try { using (var q = Process.GetProcessById(id)) q.WaitForExit(20000); } catch (ArgumentException) { } args = args.Take(u).ToArray(); }
+            bool first; using (var one = new Mutex(true, "PitCrew.One", out first))
+            {
+                var paths = args.Where(a => !a.StartsWith("--")).Select(a => { try { return Path.GetFullPath(a); } catch (Exception) { return a; } }).ToArray();
+                if (!first)
+                {
+                    string d = Sys.Inbox; Directory.CreateDirectory(d); string t = Path.Combine(d, Guid.NewGuid().ToString("N"));
+                    File.WriteAllLines(t + ".tmp", paths); if (Sys.Windows) AllowSetForegroundWindow(-1); File.Move(t + ".tmp", t + ".txt"); return;
+                }
+                bool beside = Sys.FindHome(Application.StartupPath, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PitCrew"));
+                foreach (var old in new[] { Sys.Inbox, Path.Combine(Sys.Home, "Unpacked") }) try { Directory.Delete(old, true); } catch (Exception) { }
+                Updater.CleanUp(Application.ExecutablePath);
+                Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
+                Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+                Application.ThreadException += (s, e) => Crash(e.Exception); AppDomain.CurrentDomain.UnhandledException += (s, e) => Crash(e.ExceptionObject as Exception);
+                using (var g = Graphics.FromHwnd(IntPtr.Zero)) Ui.K = g.DpiX / 96f;
+                var m = new Main();
+                if (args.Contains("--tray")) { m.WindowState = FormWindowState.Minimized; m.ShowInTaskbar = false; m.Shown += (s, e) => m.Hide(); }
+                if (!beside) m.Shown += (s, e) => MessageBox.Show(m, "Pit Crew can't save files in the folder it's in, so its settings go in your Windows profile instead.\n\nTo keep everything together, move the Pit Crew folder somewhere like Documents or a USB stick.", "Pit Crew", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                if (paths.Length > 0) m.Shown += (s, e) => m.Take(paths);
+                Application.Run(m); GC.KeepAlive(one);
+            }
+        }
+
+        static void Crash(Exception x)
+        {
+            string f = Path.Combine(Sys.Home, "crash.txt"); try { Directory.CreateDirectory(Sys.Home); File.AppendAllText(f, DateTime.Now + "\r\n" + x + "\r\n\r\n"); } catch (Exception) { }
+            MessageBox.Show("Something went wrong in Pit Crew.\n\n" + (x == null ? "" : x.Message) + "\n\nThe details are in " + f, "Pit Crew", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+}

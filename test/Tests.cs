@@ -1,0 +1,47 @@
+using System; using System.IO; using System.IO.Compression; using System.Linq; using PitCrew;
+static class Tests {
+  static int bad; static void Ok(bool c,string n){ Console.WriteLine((c?"PASS ":"FAIL ")+n); if(!c)bad++; }
+  static void W(string f,string t){ Directory.CreateDirectory(Path.GetDirectoryName(f)); File.WriteAllText(f,t); File.SetLastWriteTimeUtc(f,new DateTime(2020,1,1)); }
+  static string Throws(Action a){ try{a();return null;}catch(Oops e){return e.Message;} }
+  static string R(string f){return File.Exists(f)?File.ReadAllText(f):null;}
+  static void Proj(string d,string v){ W(d+"/Game.uproject","{\"EngineAssociation\": \"5.8\", \"v\":\""+v+"\"}"); W(d+"/Source/GameEditor.Target.cs","Type = TargetType.Editor;"); W(d+"/Source/Game.Target.cs","Type = TargetType.Game;"); W(d+"/Source/Game/Game.Build.cs","x"); W(d+"/Source/Game/A.cpp","a"+v); W(d+"/Source/Game/Same.cpp","same"); }
+  static int Main(){
+    string t=Path.Combine(Path.GetTempPath(),"pc test "+Guid.NewGuid().ToString("N").Substring(0,6)); Sys.Home=t+"/home"; string g=t+"/My Game",n=t+"/new/Game";
+    Proj(g,"1"); W(g+"/Source/Game/Old.cpp","old"); W(g+"/Plugins/DLSS/DLSS.uplugin","{}"); W(g+"/Plugins/Mine/Mine.uplugin","{}"); W(g+"/Plugins/Mine/Source/gone.cpp","g"); W(g+"/Saved/save.sav","mysave"); W(g+"/Binaries/x.dll","b");
+    Proj(n,"2"); W(n+"/Source/Game/New.cpp","new"); W(n+"/Plugins/Mine/Mine.uplugin","{}"); W(n+"/Plugins/Mine/Source/m.cpp","m"); W(n+"/Saved/save.sav","EVIL"); W(n+"/Config/DefaultGame.ini","c");
+    var p=Project.Load(g+"/Game.uproject"); Ok(p.HasCode&&p.Target=="GameEditor"&&p.Association=="5.8","project read");
+    string zip=t+"/Game v2.zip"; ZipFile.CreateFromDirectory(t+"/new",zip);
+    string f0=p.Fingerprint(); Ok(f0==p.Fingerprint(),"fingerprint steady");
+    var plan=Intake.Make(new[]{zip},p); Ok(!plan.Copies.Any(c=>c.To.Contains("Same.cpp")),"same files skipped"); Ok(plan.Removes.Count==2,"old source removed, others kept: "+plan.Removes.Count);
+    Intake.Apply(plan,p); plan.Clean(); Ok(!Directory.Exists(plan.Temp),"temp cleaned");
+    Ok(R(g+"/Source/Game/A.cpp")=="a2"&&R(g+"/Source/Game/New.cpp")=="new"&&!File.Exists(g+"/Source/Game/Old.cpp"),"update applied");
+    Ok(R(g+"/Saved/save.sav")=="mysave"&&File.Exists(g+"/Plugins/DLSS/DLSS.uplugin")&&File.Exists(g+"/Binaries/x.dll"),"save, DLSS and binaries kept");
+    Ok(File.GetLastWriteTimeUtc(g+"/Source/Game/A.cpp").Year>2020,"changed files get today's date"); Ok(p.Fingerprint()!=f0,"change noticed");
+    Intake.Restore(Intake.LastBackup(p),p); Ok(R(g+"/Source/Game/A.cpp")=="a1"&&R(g+"/Source/Game/Old.cpp")=="old"&&!File.Exists(g+"/Source/Game/New.cpp")&&R(g+"/Plugins/Mine/Source/gone.cpp")=="g","undo"); Ok(Intake.LastBackup(p)==null,"undo used up");
+    W(t+"/dl/A (1).cpp","fixed"); Ok(Intake.ForProject(t+"/dl/A (1).cpp",p),"download matched"); plan=Intake.Make(new[]{t+"/dl/A (1).cpp"},p); Intake.Apply(plan,p); Ok(R(g+"/Source/Game/A.cpp")=="fixed","'A (1).cpp' replaces A.cpp");
+    W(t+"/dl/Fresh.h","h"); plan=Intake.Make(new[]{t+"/dl/Fresh.h"},p); Ok(plan.Copies[0].To.Replace('\\','/').EndsWith("Source/Game/Fresh.h"),"new file goes in the module");
+    W(g+"/Source/Game/Sub/A.cpp","dup"); Ok(Throws(()=>Intake.Make(new[]{t+"/dl/A (1).cpp"},p)).Contains("2 files"),"ambiguous name refused"); File.Delete(g+"/Source/Game/Sub/A.cpp");
+    W(t+"/other/X/Other.uproject","{}"); ZipFile.CreateFromDirectory(t+"/other",t+"/o.zip"); Ok(Throws(()=>Intake.Make(new[]{t+"/o.zip"},p)).Contains("for Other"),"other project's zip refused"); Ok(!Intake.ForProject(t+"/o.zip",p)&&Intake.ForProject(zip,p),"downloads filter");
+    using(var z=ZipFile.Open(t+"/evil.zip",ZipArchiveMode.Create)){ using(var w=new StreamWriter(z.CreateEntry("../../out.cpp").Open())) w.Write("x"); } Ok(Throws(()=>Intake.Make(new[]{t+"/evil.zip"},p)).Contains("outside"),"zip escape refused");
+    File.WriteAllText(t+"/half.zip","PK not really"); Ok(Throws(()=>Intake.Make(new[]{t+"/half.zip"},p)).Contains("damaged"),"damaged zip"); Ok(Directory.GetDirectories(Sys.Home+"/Unpacked").Length==0,"nothing left unpacked");
+    Ok(Intake.Make(new[]{t+"/other/X"},p).SwitchTo!=null&&Intake.Make(new[]{n},p).AskSwitch!=null,"folders: switch or ask");
+    W(t+"/pl/Cool/Cool.uplugin","{}"); plan=Intake.Make(new[]{t+"/pl/Cool"},p); Ok(plan.Copies[0].To.Replace('\\','/').EndsWith("Plugins/Cool/Cool.uplugin"),"plugin folder");
+    // scanned folders
+    string s=t+"/scan"; Directory.CreateDirectory(s); File.Copy(zip,s+"/v3.zip"); W(s+"/notes.txt","n"); var fo=new[]{s}; Func<string,DateTime> z0=x=>DateTime.MinValue; var no=new string[0];
+    Ok(Intake.Newest(p,fo,z0,no)==null,"first sight waits"); var hit=Intake.Newest(p,fo,z0,no); Ok(hit!=null&&hit.Path.EndsWith("v3.zip"),"second sight offers it"); Ok(Intake.Newest(p,fo,x=>DateTime.UtcNow.AddHours(1),no)==null,"older ones skipped");
+    Ok(Path.GetFileName(Intake.Mark(s+"/v3.zip",p,fo))=="v3 compiled.zip","renamed"); File.Copy(zip,s+"/v3.zip"); Ok(Path.GetFileName(Intake.Mark(s+"/v3.zip",p,fo))=="v3 compiled 2.zip","second one numbered"); Intake.Newest(p,fo,z0,no); Ok(Intake.Newest(p,fo,z0,no)==null,"compiled ones not offered again"); Ok(Intake.Mark(s+"/v3 compiled.zip",p,fo)==null,"not renamed twice");
+    Proj(s+"/Game new","9"); Intake.Newest(p,fo,z0,no); hit=Intake.Newest(p,fo,z0,no); Ok(hit!=null&&hit.Path.EndsWith("Game new"),"unpacked copy found"); Intake.Mark(hit.Path,p,fo); Ok(Directory.Exists(s+"/Game new compiled"),"copy renamed");
+    Ok(Intake.Mark(g,p,new[]{t})==null&&!Intake.ForProject(g,p)&&Intake.Mark(n,p,fo)==null&&Intake.Mark(g+"/Source/Game/A.cpp",p,new[]{g+"/Source/Game"})==null,"own project and outside folders never renamed");
+    // a file that can't be written rolls everything back
+    W(t+"/r/Source/Game/A.cpp","zz"); W(t+"/r/Source/Game/B.cpp","b"); plan=Intake.Make(new[]{t+"/r"},p); plan.Copies.Add(new Copy{From=t+"/missing",To=g+"/Source/Game/Z.cpp"}); Ok(Throws(()=>Intake.Apply(plan,p)).Contains("put back")&&R(g+"/Source/Game/A.cpp")=="fixed"&&!File.Exists(g+"/Source/Game/B.cpp"),"failed copy rolled back");
+    var e=Builder.Parse(new[]{@"C:\Users\Dan\Downloads\QuarterMileLadder 5.8\Source\Q\SQmlLife.cpp(212): error C4458: declaration of 'X' hides class member",@"C:\Users\Dan\Downloads\QuarterMileLadder 5.8\Source\Q\SQmlLife.cpp(212): error C4458: declaration of 'X' hides class member",@"C:/a/My.h(12): Error: Unable to find 'class'","Module.Q.cpp.obj : error LNK2019: unresolved external symbol foo","LINK : fatal error LNK1104: cannot open file 'C:\\x\\UnrealEditor-Q.dll'",@"D:\a\b.lib : error LNK2001: zz","[3/9] Compile [x64] SQmlLife.cpp","  C:\\e\\f.cpp(9): warning C4996: old","ERROR: Couldn't find target rules file"});
+    foreach(var q in e)Console.WriteLine("   "+q); Ok(e.Count==6&&e[0].Line==212&&e[0].Code=="C4458"&&e[0].File.EndsWith("SQmlLife.cpp"),"errors read");
+    Ok(Builder.Explain(new[]{"Some Platforms were skipped due to invalid SDK setup: Win64."}).Contains("Visual Studio"),"Dan's earlier error explained");
+    var u=Updater.Read("{\"version\": \"9.1.2\", \"size\":  5, \"sha256\":\""+new string('a',64)+"\",\"notes\":\"One, \\\"two\\\".\\r\\nThree\"}"); Ok(u.Version=="9.1.2"&&u.Size==5&&u.Notes=="One, \"two\".\r\nThree","update info read"); Ok(Throws(()=>Updater.Read("<html>"))!=null,"bad update info refused");
+    W(t+"/u/P.exe","old"); W(t+"/u/P.exe.new","hello"); u.Sha="2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"; Ok(Updater.Matches(t+"/u/P.exe.new",u),"good download accepted"); u.Sha=new string('0',64); Ok(!Updater.Matches(t+"/u/P.exe.new",u),"wrong download refused"); Updater.Swap(t+"/u/P.exe",t+"/u/P.exe.new"); Ok(R(t+"/u/P.exe")=="hello"&&R(t+"/u/P.exe.old")=="old","update swapped in");
+    W(t+"/old/settings.txt","s"); W(t+"/old/Backups/a/list.txt","b"); Directory.CreateDirectory(t+"/exe"); Sys.Home=null;
+    Ok(Sys.FindHome(t+"/exe",t+"/old")&&R(t+"/exe/Data/settings.txt")=="s"&&R(t+"/exe/Data/Backups/a/list.txt")=="b"&&!Directory.Exists(t+"/old"),"1.0 settings and backups move in");
+    W(t+"/old/settings.txt","older"); Sys.Home=null; Sys.FindHome(t+"/exe",t+"/old"); Ok(R(t+"/exe/Data/settings.txt")=="s"&&File.Exists(t+"/old/settings.txt"),"existing Data never overwritten");
+    W(t+"/block/Data","a file"); Sys.Home=null; Ok(!Sys.FindHome(t+"/block",t+"/old")&&Sys.Home==t+"/old","falls back when the folder can't be written");
+    if(Sys.Windows){ string real=Path.GetFullPath(g+"/Game.uproject"); Ok(Sys.OnThisDrive("Q"+real.Substring(1),t)==real,"drive letter changed"); }
+    Directory.Delete(t,true); Console.WriteLine(bad+" failed"); return bad; } }
