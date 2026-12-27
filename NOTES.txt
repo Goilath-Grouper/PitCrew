@@ -1,1 +1,1 @@
-Sign in to GitHub to get updates from a private repository. Deleting a project's files no longer piles up error boxes. A dropped zip is unpacked and compiled straight away.
+New Share game button runs your project's Share Game.bat. Sign in to GitHub to get updates from a private repository.

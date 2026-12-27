@@ -145,7 +145,7 @@ namespace PitCrew
         readonly Tree tree = new Tree(); readonly Bar bar = new Bar(); readonly DropBox drop = new DropBox();
         readonly Label title = new Label(), sub = new Label(), head = new Label(), info = new Label(), dropText = new Label();
         readonly ErrorList errors = new ErrorList(); readonly TextBox log = new TextBox(); readonly Label empty = new Label();
-        readonly Btn choose, compile, open, send, copy, browse, paste, undo, tabErr, tabLog;
+        readonly Btn share, choose, compile, open, send, copy, browse, paste, undo, tabErr, tabLog;
         readonly LinkLabel update = new LinkLabel(), where = new LinkLabel(); Update fresh; bool checking; DateTime nextCheck = DateTime.MinValue;
         readonly StringBuilder pending = new StringBuilder();
 
@@ -153,6 +153,7 @@ namespace PitCrew
         string fp, failedFp; DateTime changed = DateTime.MinValue; bool scanning, busy, forced, exiting, trayTold, showLog; int ticks;
         string found; bool foundOld; readonly HashSet<string> ignored = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         DateTime closeAsked = DateTime.MinValue, started; string buildFp;
+        Process sharing; DateTime sharedFrom;   // the project's Share Game.bat, in its own window
         bool gone; int asking;              // the project's files were deleted; a message box is waiting for an answer
 
         static Label Style(Label l, float pt, Color c, bool bold) { l.Font = Ui.F(pt, bold ? FontStyle.Bold : FontStyle.Regular); l.ForeColor = c; l.AutoSize = false; l.Dock = DockStyle.Fill; l.AutoEllipsis = true; l.UseMnemonic = false; l.Margin = Padding.Empty; l.TextAlign = ContentAlignment.MiddleLeft; return l; }
@@ -172,7 +173,7 @@ namespace PitCrew
             ClientSize = new Size(Math.Min(Ui.S(860), area.Width - 40), Math.Min(Ui.S(744), area.Height - 60)); MinimumSize = new Size(Math.Min(Ui.S(850), area.Width), Math.Min(Ui.S(600), area.Height)); StartPosition = FormStartPosition.CenterScreen;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { Icon = SystemIcons.Application; }
 
-            choose = new Btn("Choose project", false, ChooseMenu); compile = new Btn("Compile now", true, CompileOrStop); open = new Btn("Open in Unreal", false, OpenUnreal);
+            choose = new Btn("Choose project", false, ChooseMenu); compile = new Btn("Compile now", true, CompileOrStop); open = new Btn("Open in Unreal", false, OpenUnreal); share = new Btn("Share game", false, ShareGame);
             send = new Btn("Send to Claude", true, SendToClaude); copy = new Btn("Copy errors", false, () => CopyErrors()); browse = new Btn("Browse...", false, Browse); paste = new Btn("Paste", false, () => PasteFiles(true));
             undo = new Btn("Undo last update", false, Undo); tabErr = new Btn("Problems", false, () => Tab(false)); tabLog = new Btn("Full log", false, () => Tab(true));
 
@@ -190,7 +191,7 @@ namespace PitCrew
             tree.Dock = DockStyle.Fill; tree.Margin = new Padding(0, Ui.S(6), 0, Ui.S(12));
             var st = Table(8, 46, 0, 18, 46); st.Controls.Add(Style(head, 20, Ui.Text, true), 0, 1); st.Controls.Add(Style(info, 10, Ui.Dim, false), 0, 2); info.TextAlign = ContentAlignment.TopLeft; info.AutoEllipsis = false; info.Padding = new Padding(Ui.S(3), 0, 0, 0);
             bar.Dock = DockStyle.Top; bar.Height = Ui.S(5); bar.Margin = new Padding(Ui.S(3), Ui.S(4), 0, 0); st.Controls.Add(bar, 0, 3);
-            st.Controls.Add(Flow(compile, open, send, copy), 0, 4); mid.Controls.Add(tree, 0, 0); mid.Controls.Add(st, 1, 0);
+            st.Controls.Add(Flow(compile, open, share, send, copy), 0, 4); mid.Controls.Add(tree, 0, 0); mid.Controls.Add(st, 1, 0);
             // drop area
             drop.Dock = DockStyle.Fill; drop.Margin = new Padding(0, 0, 0, Ui.S(8));
             var dt = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Color.Transparent, Padding = new Padding(Ui.S(16), Ui.S(15), Ui.S(8), 0) }; dt.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); dt.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -276,9 +277,9 @@ namespace PitCrew
 
         void Buttons()
         {
-            bool ready = p != null && !busy && !gone, building = builder != null;
-            compile.Text = building ? "Stop" : "Compile now"; compile.Enabled = building || ready; choose.Enabled = !busy && !building; browse.Enabled = paste.Enabled = choose.Enabled && !gone;
-            open.Enabled = ready && !building; send.Visible = copy.Visible = last != null && !last.Ok && !last.Stopped && !building;
+            bool ready = p != null && !busy && !gone && sharing == null, building = builder != null;
+            compile.Text = building ? "Stop" : "Compile now"; compile.Enabled = building || ready; choose.Enabled = !busy && !building && sharing == null; browse.Enabled = paste.Enabled = choose.Enabled && !gone;
+            share.Visible = p != null && File.Exists(ShareBat); share.Enabled = ready && !building; open.Enabled = ready && !building; send.Visible = copy.Visible = last != null && !last.Ok && !last.Stopped && !building;
             undo.Visible = p != null && Intake.LastBackup(p) != null; undo.Enabled = ready && !building; bar.Visible = building; compile.Main = !send.Visible; compile.Invalidate(); where.Visible = p != null && set["chat|" + p.File] != "";
         }
 
@@ -350,6 +351,7 @@ namespace PitCrew
         {
             ticks++; tree.Tick(); Inbox(); if (DateTime.UtcNow > nextCheck) CheckUpdate(false);
             if (pending.Length > 0) lock (pending) { log.AppendText(pending.ToString()); pending.Clear(); }
+            if (sharing != null) { if (sharing.HasExited) Shared(); return; }
             if (builder != null) { var t = DateTime.Now - started; if (ticks % 2 == 0) info.Text = Since(t) + (tree.Part >= 0 ? ", " + (int)(tree.Part * 100) + "% done" : ", getting ready"); return; }
             if (p == null || busy || scanning || asking > 0 || ticks % 4 != 0 || Missing()) return;
             scanning = true; var q = p; bool dl = set.Flag("scan", true) && (found == null || foundOld); var where = Folders; var from = where.ToDictionary(x => x, x => Ticks("since|" + x), StringComparer.OrdinalIgnoreCase);
@@ -357,7 +359,7 @@ namespace PitCrew
             {
                 string f = null, err = null; Intake.Find d = null; bool un = false;
                 try { un = Engine.IsRunning(); f = q.Fingerprint(); if (dl) { string[] skip; lock (ignored) skip = ignored.ToArray(); d = Intake.Newest(q, where, x => from[x], skip); } } catch (Exception x) { err = x.Message; }
-                Post(() => { scanning = false; if (q == p && !busy && builder == null && asking == 0 && !Missing()) Looked(f, d, un, err); });
+                Post(() => { scanning = false; if (q == p && !busy && builder == null && sharing == null && asking == 0 && !Missing()) Looked(f, d, un, err); });
             });
         }
 
@@ -455,7 +457,7 @@ namespace PitCrew
         void CompileOrStop()
         {
             if (builder != null) { var b = builder; compile.Enabled = false; ThreadPool.QueueUserWorkItem(_ => b.Stop()); return; }
-            if (p == null || busy || Missing() || !NeedEngine()) return;
+            if (p == null || busy || sharing != null || Missing() || !NeedEngine()) return;
             if (Engine.IsRunning()) { if (!CloseUnreal("Unreal has to be closed while your game compiles.")) return; forced = true; Say(Light.Staged, "Waiting for Unreal to close", "If Unreal asks, save your work there."); return; }
             Start(true);
         }
@@ -497,6 +499,30 @@ namespace PitCrew
             else { failedFp = buildFp; Failed(); if (!r.Stopped) { System.Media.SystemSounds.Hand.Play(); Notify(q.Name + " didn't compile", head.Text + ". Click to see.", ToolTipIcon.Error); } }
             Tab(r.Ok ? showLog : false); Buttons();
             if (r.Ok && set.Flag("openAfter", false)) OpenUnreal();
+        }
+
+        // ---- the project's own Share Game.bat
+
+        string ShareBat { get { return Path.Combine(p.Dir, "Share Game.bat"); } }
+
+        /// <summary>It asks questions of its own, so it gets a window. Nothing else is built or copied until that closes.</summary>
+        void ShareGame()
+        {
+            if (p == null || busy || builder != null || sharing != null || Missing() || !File.Exists(ShareBat)) return;
+            try { sharedFrom = DateTime.UtcNow; sharing = Process.Start(new ProcessStartInfo(ShareBat) { UseShellExecute = true, WorkingDirectory = p.Dir }); }
+            catch (Exception x) { Warn("Share Game.bat didn't start.\n\n" + x.Message); return; }
+            if (sharing == null) return;
+            Say(Light.Staged, "Sharing your game", "Answer any questions in the Share Game window. Compiling waits until you close it."); Buttons();
+        }
+
+        void Shared()
+        {
+            sharing.Dispose(); sharing = null; fp = null;
+            var made = new FileInfo(Path.Combine(p.Dir, "Saved", "Share", "latest.json"));
+            bool packed = made.Exists && made.LastWriteTimeUtc >= sharedFrom.AddSeconds(-2);
+            last = null; errors.Items.Clear(); Tab(showLog); Buttons();
+            Say(Light.Staged, packed ? "Game packed" : "Share Game closed", packed ? "The files to post are in Saved\\Share." : "No new game was packed.");
+            if (packed) Notify(p.Name + " is packed", "The files to post are in Saved\\Share.", ToolTipIcon.Info);
         }
 
         void OpenUnreal()
@@ -574,7 +600,7 @@ namespace PitCrew
 
         public void Take(string[] paths, bool quiet = false)
         {
-            if (busy || builder != null) { Warn("Pit Crew is busy right now. Add the files again when it's finished."); return; }
+            if (busy || builder != null || sharing != null) { Warn("Pit Crew is busy right now. Add the files again when it's finished."); return; }
             bool brings = paths.Length == 1 && (paths[0].EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || paths[0].EndsWith(".uproject", StringComparison.OrdinalIgnoreCase));
             if (p != null && !brings && Missing()) { Warn("The project's files are missing. Put them back, or choose the project again, then add these."); return; }
             busy = true; Buttons(); var q = p; Say(Light.Staged, "Looking at the files", ""); UseWaitCursor = true;
@@ -669,7 +695,7 @@ namespace PitCrew
         }
 
         static string[] Dropped(DragEventArgs e) { return e.Data.GetDataPresent(DataFormats.FileDrop) ? e.Data.GetData(DataFormats.FileDrop) as string[] : null; }
-        protected override void OnDragEnter(DragEventArgs e) { bool ok = e.Data.GetDataPresent(DataFormats.FileDrop) && !busy && builder == null; e.Effect = ok ? DragDropEffects.Copy : DragDropEffects.None; if (ok) { drop.Hot = true; drop.Invalidate(); dropText.Text = "Let go to add them"; } base.OnDragEnter(e); }
+        protected override void OnDragEnter(DragEventArgs e) { bool ok = e.Data.GetDataPresent(DataFormats.FileDrop) && !busy && builder == null && sharing == null; e.Effect = ok ? DragDropEffects.Copy : DragDropEffects.None; if (ok) { drop.Hot = true; drop.Invalidate(); dropText.Text = "Let go to add them"; } base.OnDragEnter(e); }
         protected override void OnDragLeave(EventArgs e) { ShowDrop(); base.OnDragLeave(e); }
         // the answer waits until the drop is over, so File Explorer doesn't freeze behind our question
         protected override void OnDragDrop(DragEventArgs e) { ShowDrop(); var f = Dropped(e); if (f != null) Post(() => { Activate(); Take(f); }); base.OnDragDrop(e); }
@@ -709,7 +735,7 @@ namespace PitCrew
 
         void InstallUpdate()
         {
-            if (busy || builder != null) { Warn("Your game is still compiling. Update Pit Crew when it's finished."); return; }
+            if (busy || builder != null || sharing != null) { Warn("Your game is still being built. Update Pit Crew when it's finished."); return; }
             if (checking || !Ask("Update Pit Crew to " + fresh.Version + "?\n\n" + fresh.Notes + "\n\nIt closes and opens again by itself. Your settings and backups are kept.")) return;
             checking = busy = true; Buttons(); update.Text = "Downloading..."; string exe = Application.ExecutablePath; var u = fresh;
             ThreadPool.QueueUserWorkItem(_ =>

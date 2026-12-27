@@ -43,6 +43,10 @@ INSTALLED OR PORTABLE
     Untick them before you delete a portable folder.
   - Each PC you use it on still needs Unreal and Visual Studio's C++ tools.
 
+SHARE GAME
+  If your project has a Share Game.bat, the Share game button runs it in its own
+  window. Compiling waits until that window closes.
+
 UPDATES
   Private repository? Press "Sign in to GitHub" at the bottom and follow the
   steps. The sign-in can only read PitCrew and is saved for this PC only.

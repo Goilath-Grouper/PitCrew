@@ -43,6 +43,15 @@ try {
 Compress-Archive "$work\new\*" "$scan\Game v2.zip"
 Ok (Until 60 { Test-Path "$scan\Game v2 compiled.zip" }) 'finds an update, adds it, compiles and renames it'
 Ok ((Get-Content "$game\Source\Game\A.cpp") -eq 'fixed' -and (Get-Content "$game\Saved\save.sav") -eq 'mine') 'new code is in and the save is untouched'
+# the Share game button runs the project's own batch file
+"@echo off`r`necho ran> `"%~dp0shared.txt`"" | Set-Content "$game\Share Game.bat"
+Add-Type 'using System;using System.Text;using System.Runtime.InteropServices;public class Click{delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool EnumChildWindows(IntPtr p,P f,IntPtr l);[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetWindowText(IntPtr h,StringBuilder s,int n);[DllImport("user32.dll")]static extern bool PostMessage(IntPtr h,int m,IntPtr w,IntPtr l);public static bool Button(IntPtr top,string text){bool hit=false;EnumChildWindows(top,(h,l)=>{var s=new StringBuilder(128);GetWindowText(h,s,128);if(s.ToString()==text){PostMessage(h,0xF5,IntPtr.Zero,IntPtr.Zero);hit=true;return false;}return true;},IntPtr.Zero);return hit;}}'
+# the button appears once the app looks at the project again, after a compile
+"// changed" | Add-Content "$game\Source\Game\A.cpp"
+Start-Sleep 12
+$p.Refresh()
+Ok ([Click]::Button($p.MainWindowHandle, 'Share game')) 'share: button is there'
+Ok (Until 20 { Test-Path "$game\shared.txt" }) 'share: runs Share Game.bat'
 # delete the project while the app is open: it must wait quietly, not stack error boxes
 Add-Type 'using System;using System.Text;using System.Runtime.InteropServices;public class Wins{delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool EnumWindows(P p,IntPtr l);[DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);[DllImport("user32.dll")]static extern int GetWindowThreadProcessId(IntPtr h,out int id);[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr h,StringBuilder s,int n);public static int Boxes(int pid){int c=0;EnumWindows((h,l)=>{int id;GetWindowThreadProcessId(h,out id);var s=new StringBuilder(64);GetClassName(h,s,64);if(id==pid&&IsWindowVisible(h)&&s.ToString()=="#32770")c++;return true;},IntPtr.Zero);return c;}}'
 Start-Sleep 3
