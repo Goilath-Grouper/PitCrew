@@ -153,6 +153,7 @@ namespace PitCrew
         string fp, failedFp; DateTime changed = DateTime.MinValue; bool scanning, busy, forced, exiting, trayTold, showLog; int ticks;
         string found; bool foundOld; readonly HashSet<string> ignored = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         DateTime closeAsked = DateTime.MinValue, started; string buildFp;
+        bool gone; int asking;              // the project's files were deleted; a message box is waiting for an answer
 
         static Label Style(Label l, float pt, Color c, bool bold) { l.Font = Ui.F(pt, bold ? FontStyle.Bold : FontStyle.Regular); l.ForeColor = c; l.AutoSize = false; l.Dock = DockStyle.Fill; l.AutoEllipsis = true; l.UseMnemonic = false; l.Margin = Padding.Empty; l.TextAlign = ContentAlignment.MiddleLeft; return l; }
         static TableLayoutPanel Table(params int[] rows)
@@ -248,8 +249,10 @@ namespace PitCrew
 
         // ---- small helpers
 
-        void Warn(string m) { MessageBox.Show(this, m, "Pit Crew", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
-        bool Ask(string m) { return MessageBox.Show(this, m, "Pit Crew", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK; }
+        // the clock keeps ticking while a box is open, so it has to know not to start anything that could open another
+        DialogResult Box(string m, MessageBoxButtons b, MessageBoxIcon i) { asking++; try { return MessageBox.Show(this, m, "Pit Crew", b, i); } finally { asking--; } }
+        void Warn(string m) { Box(m, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        bool Ask(string m) { return Box(m, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK; }
         void Say(Light l, string h, string i) { if (tree.State != l) tree.State = l; if (head.Text != h) head.Text = h; if (info.Text != i) info.Text = i; string t = "Pit Crew: " + h; tray.Text = t.Length > 62 ? t.Substring(0, 62) : t; }
         void Post(Action a) { try { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); } catch (InvalidOperationException) { } }
         public void Surface() { Show(); ShowInTaskbar = true; if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); }
@@ -265,8 +268,8 @@ namespace PitCrew
 
         void Buttons()
         {
-            bool ready = p != null && !busy, building = builder != null;
-            compile.Text = building ? "Stop" : "Compile now"; compile.Enabled = building || ready; choose.Enabled = browse.Enabled = paste.Enabled = !busy && !building;
+            bool ready = p != null && !busy && !gone, building = builder != null;
+            compile.Text = building ? "Stop" : "Compile now"; compile.Enabled = building || ready; choose.Enabled = !busy && !building; browse.Enabled = paste.Enabled = choose.Enabled && !gone;
             open.Enabled = ready && !building; send.Visible = copy.Visible = last != null && !last.Ok && !last.Stopped && !building;
             undo.Visible = p != null && Intake.LastBackup(p) != null; undo.Enabled = ready && !building; bar.Visible = building; compile.Main = !send.Visible; compile.Invalidate(); where.Visible = p != null && set["chat|" + p.File] != "";
         }
@@ -283,6 +286,7 @@ namespace PitCrew
         void UseProject(string file)
         {
             try { p = Project.Load(file); } catch (Exception x) { Warn(x.Message); return; }
+            gone = false;
             engine = Engine.Find(p); string own = set["engine|" + p.Association]; if (engine == null && Engine.Valid(own)) engine = own;
             set["project"] = p.File;
             var rec = new[] { p.File }.Concat(set["recent"].Split('|')).Where(f => f != "").Distinct(StringComparer.OrdinalIgnoreCase).Take(8); set["recent"] = string.Join("|", rec.ToArray());
@@ -339,14 +343,26 @@ namespace PitCrew
             ticks++; tree.Tick(); Inbox(); if (DateTime.UtcNow > nextCheck) CheckUpdate(false);
             if (pending.Length > 0) lock (pending) { log.AppendText(pending.ToString()); pending.Clear(); }
             if (builder != null) { var t = DateTime.Now - started; if (ticks % 2 == 0) info.Text = Since(t) + (tree.Part >= 0 ? ", " + (int)(tree.Part * 100) + "% done" : ", getting ready"); return; }
-            if (p == null || busy || scanning || ticks % 4 != 0) return;
+            if (p == null || busy || scanning || asking > 0 || ticks % 4 != 0 || Missing()) return;
             scanning = true; var q = p; bool dl = set.Flag("scan", true) && (found == null || foundOld); var where = Folders; var from = where.ToDictionary(x => x, x => Ticks("since|" + x), StringComparer.OrdinalIgnoreCase);
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 string f = null, err = null; Intake.Find d = null; bool un = false;
                 try { un = Engine.IsRunning(); f = q.Fingerprint(); if (dl) { string[] skip; lock (ignored) skip = ignored.ToArray(); d = Intake.Newest(q, where, x => from[x], skip); } } catch (Exception x) { err = x.Message; }
-                Post(() => { scanning = false; if (q == p && !busy && builder == null) Looked(f, d, un, err); });
+                Post(() => { scanning = false; if (q == p && !busy && builder == null && asking == 0 && !Missing()) Looked(f, d, un, err); });
             });
+        }
+
+        /// <summary>Deleted, moved or unplugged: say so once, quietly, and wait for it to come back.</summary>
+        bool Missing()
+        {
+            if (File.Exists(p.File)) { if (gone) { gone = false; Say(Light.Staged, "Checking your files", ""); Buttons(); } return false; }
+            if (!gone)
+            {
+                gone = true; fp = null; failedFp = null; forced = false; found = null; last = null; errors.Items.Clear(); Tab(showLog); ShowDrop(); Buttons();
+                Say(Light.Idle, "Project files are missing", "They were deleted or moved. Put them back, or press Choose project. Nothing compiles until then.");
+            }
+            return true;
         }
 
         // ---- scanned folders
@@ -412,7 +428,7 @@ namespace PitCrew
             bool dirty = f != set["built|" + p.File];
             if (!dirty && !forced) { MarkDone(); if (last == null || last.Ok) Say(Light.Green, "Ready to run", last == null ? "Everything is compiled. Pit Crew is watching for changes." : (last.UpToDate ? "Unreal says everything was already up to date." : "Compiled in " + Since(last.Took) + ".") + " Watching for changes."); else Failed(); return; }
             bool auto = set.Flag("auto", true) && f != failedFp;
-            if (!forced && !auto) { if (f == failedFp) Failed(); else Say(Light.Staged, "Changes not compiled yet", "Automatic compiling is off. Press Compile now when you're ready."); return; }
+            if (!forced && !auto) { if (f == failedFp && last == null) return; if (f == failedFp) Failed(); else Say(Light.Staged, "Changes not compiled yet", "Automatic compiling is off. Press Compile now when you're ready."); return; }
             if (unreal) { Say(Light.Staged, "Waiting for Unreal to close", "Your files changed. Compiling starts by itself as soon as Unreal is closed."); return; }
             if (!forced && DateTime.UtcNow - changed < TimeSpan.FromSeconds(3)) { Say(Light.Staged, "Files are changing", "Starting in a moment."); return; }
             Start();
@@ -431,9 +447,9 @@ namespace PitCrew
         void CompileOrStop()
         {
             if (builder != null) { var b = builder; compile.Enabled = false; ThreadPool.QueueUserWorkItem(_ => b.Stop()); return; }
-            if (p == null || busy || !NeedEngine()) return;
+            if (p == null || busy || Missing() || !NeedEngine()) return;
             if (Engine.IsRunning()) { if (!CloseUnreal("Unreal has to be closed while your game compiles.")) return; forced = true; Say(Light.Staged, "Waiting for Unreal to close", "If Unreal asks, save your work there."); return; }
-            Start();
+            Start(true);
         }
 
         /// <summary>Asks first, then closes the windows the normal way, so Unreal can offer to save.</summary>
@@ -444,9 +460,15 @@ namespace PitCrew
             return true;
         }
 
-        void Start()
+        void Start(bool asked = false)
         {
-            forced = false; try { p.Refresh(); buildFp = p.Fingerprint(); } catch (Exception x) { Warn("The project can't be read.\n\n" + x.Message); return; }
+            forced = false;
+            try { p.Refresh(); buildFp = p.Fingerprint(); }
+            catch (Exception x)
+            {
+                // don't try these same files again by itself, and only interrupt someone who pressed the button
+                failedFp = fp; Say(Light.Red, "Can't read the project", x.Message); if (asked) Warn("The project can't be read.\n\n" + x.Message); return;
+            }
             var b = new Builder(p, engine); bool bp = set.Flag("blueprints", false); var q = p;
             b.Line += s => { lock (pending) pending.Append(s).Append("\r\n"); };
             b.Progress += (n, of) => Post(() => { if (of > 0) { bar.Value = tree.Part = (double)n / of; } });
@@ -545,6 +567,8 @@ namespace PitCrew
         public void Take(string[] paths, bool quiet = false)
         {
             if (busy || builder != null) { Warn("Pit Crew is busy right now. Add the files again when it's finished."); return; }
+            bool brings = paths.Length == 1 && (paths[0].EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || paths[0].EndsWith(".uproject", StringComparison.OrdinalIgnoreCase));
+            if (p != null && !brings && Missing()) { Warn("The project's files are missing. Put them back, or choose the project again, then add these."); return; }
             busy = true; Buttons(); var q = p; Say(Light.Staged, "Looking at the files", ""); UseWaitCursor = true;
             ThreadPool.QueueUserWorkItem(_ =>
             {
@@ -565,16 +589,24 @@ namespace PitCrew
             }
             if (plan != null && plan.AskSwitch != null)
             {
-                var a = MessageBox.Show(this, "This folder is another copy of " + q.Name + ".\n\nYes: copy its files into the project that's open now.\nNo: open that copy instead.", "Pit Crew", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                var a = Box("This folder is another copy of " + q.Name + ".\n\nYes: copy its files into the project that's open now.\nNo: open that copy instead.", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
                 if (a == DialogResult.No) plan.SwitchTo = plan.AskSwitch; else if (a == DialogResult.Cancel) { Finish(plan); return; }
             }
+            // a dropped zip goes straight in and compiles; the old files are backed up, so it can be undone
+            bool zip = paths.Length == 1 && paths[0].EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
+            if (err == null && zip && plan.Nothing) { Finish(plan); Seen(paths, q); forced = true; return; }
             if (err != null || plan.Nothing) { Finish(plan); if (err != null) Warn(err); else { Seen(paths, q); Info("These files are already in your project, so nothing had to change."); } return; }
-            if (plan.SwitchTo != null) { Finish(plan); UseProject(plan.SwitchTo); return; }
+            if (plan.SwitchTo != null)
+            {
+                Finish(plan); UseProject(plan.SwitchTo);
+                if (plan.Unpacked && p != null && p.File == Path.GetFullPath(plan.SwitchTo)) { lock (ignored) ignored.Add(paths[0]); set["mark|" + p.File] = paths[0]; forced = true; }
+                return;
+            }
             int rep = plan.Copies.Count(c => c.Replaces), add = plan.Copies.Count - rep, gone = plan.Removes.Count; var parts = new List<string>();
             if (rep > 0) parts.Add("replace " + N(rep)); if (add > 0) parts.Add("add " + N(add)); if (gone > 0) parts.Add("remove " + N(gone) + " that the new version no longer has");
             string list = parts.Count == 1 ? parts[0] : string.Join(", ", parts.Take(parts.Count - 1).ToArray()) + " and " + parts.Last();
             string names = plan.Copies.Count + gone <= 6 ? "\n\n" + string.Join("\n", plan.Copies.Select(c => Sys.Rel(q.Dir, c.To)).Concat(plan.Removes.Select(r => Sys.Rel(q.Dir, r) + " (remove)")).ToArray()) : "";
-            if (!Ask("Add " + plan.What + " to " + q.Name + "?\n\nThis will " + list + "." + names + "\n\nThe old files are backed up, so you can undo it. Your Saved folder isn't touched.")) { Finish(plan); return; }
+            if (!zip && !Ask("Add " + plan.What + " to " + q.Name + "?\n\nThis will " + list + "." + names + "\n\nThe old files are backed up, so you can undo it. Your Saved folder isn't touched.")) { Finish(plan); return; }
             if (Engine.IsRunning())
             {
                 if (!CloseUnreal("Unreal has to be closed before its files can be replaced.")) { Finish(plan); return; }
@@ -590,7 +622,7 @@ namespace PitCrew
             Do(plan, paths, q);
         }
         static string N(int n) { return n == 1 ? "1 file" : n + " files"; }
-        void Info(string m) { MessageBox.Show(this, m, "Pit Crew", MessageBoxButtons.OK, MessageBoxIcon.Information); }
+        void Info(string m) { Box(m, MessageBoxButtons.OK, MessageBoxIcon.Information); }
 
         void Do(Plan plan, string[] paths, Project q)
         {
@@ -598,7 +630,7 @@ namespace PitCrew
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 string err = null; try { Intake.Apply(plan, q); } catch (Exception x) { err = x.Message; }
-                Post(() => { Finish(plan); if (err != null) Warn(err); else { Seen(paths, q); Say(Light.Staged, "Files added", "Compiling next."); } });
+                Post(() => { Finish(plan); if (err != null) Warn(err); else { Seen(paths, q); Say(Light.Staged, "Files added", "Compiling next."); if (paths.Any(f => f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))) forced = true; } });
             });
         }
 

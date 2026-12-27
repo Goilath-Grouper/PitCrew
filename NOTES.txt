@@ -1,1 +1,1 @@
-Portable app or installer, your choice. Settings and backups stay in Pit Crew's own folder, it can update itself, and Send to Claude opens your chat with the errors ready to paste.
+Deleting a project's files no longer piles up error boxes. A dropped zip is unpacked and compiled straight away, even if it holds a whole new project.

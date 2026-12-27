@@ -43,6 +43,17 @@ try {
 Compress-Archive "$work\new\*" "$scan\Game v2.zip"
 Ok (Until 60 { Test-Path "$scan\Game v2 compiled.zip" }) 'finds an update, adds it, compiles and renames it'
 Ok ((Get-Content "$game\Source\Game\A.cpp") -eq 'fixed' -and (Get-Content "$game\Saved\save.sav") -eq 'mine') 'new code is in and the save is untouched'
+# delete the project while the app is open: it must wait quietly, not stack error boxes
+Add-Type 'using System;using System.Text;using System.Runtime.InteropServices;public class Wins{delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool EnumWindows(P p,IntPtr l);[DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);[DllImport("user32.dll")]static extern int GetWindowThreadProcessId(IntPtr h,out int id);[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr h,StringBuilder s,int n);public static int Boxes(int pid){int c=0;EnumWindows((h,l)=>{int id;GetWindowThreadProcessId(h,out id);var s=new StringBuilder(64);GetClassName(h,s,64);if(id==pid&&IsWindowVisible(h)&&s.ToString()=="#32770")c++;return true;},IntPtr.Zero);return c;}}'
+Start-Sleep 3
+Remove-Item -Recurse -Force $game
+Start-Sleep 15
+Ok ([Wins]::Boxes($p.Id) -eq 0) 'deleted project: no error boxes'
+Remove-Item "$work\args.txt"
+Compress-Archive "$work\new\*" "$work\Fresh.zip"
+Start-Process "$port\PitCrew.exe" "`"$work\Fresh.zip`"" -Wait
+Ok (Until 60 { (Test-Path "$work\Fresh\Game.uproject") -and (Test-Path "$work\args.txt") }) 'dropped project zip is unpacked and compiled'
+Ok ([Wins]::Boxes($p.Id) -eq 0) 'no boxes after the zip'
 Ok (!(Test-Path "$port\Data\crash.txt")) 'no crashes'
 Shut $p
 Ok (!(Test-Path $key) -and !(Test-Path "$env:LOCALAPPDATA\PitCrew")) 'portable: nothing left in Windows after running'

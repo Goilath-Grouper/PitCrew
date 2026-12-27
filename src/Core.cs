@@ -417,6 +417,7 @@ namespace PitCrew
         public string Temp;                 // unpacked zip, deleted afterwards
         public string SwitchTo;             // open this project instead of copying
         public string AskSwitch;            // could be either: ask
+        public bool Unpacked;               // a whole project was unzipped into a new folder
         public bool Nothing { get { return SwitchTo == null && Copies.Count == 0 && Removes.Count == 0; } }
         public void Clean() { if (Temp != null) try { Directory.Delete(Temp, true); } catch (Exception) { } }
     }
@@ -434,6 +435,7 @@ namespace PitCrew
                 if (ext == ".uproject") return new Plan { SwitchTo = one };
                 if (ext == ".zip")
                 {
+                    var whole = NewProject(one, p); if (whole != null) return whole;
                     string tmp = Path.Combine(Sys.Home, "Unpacked", Guid.NewGuid().ToString("N").Substring(0, 8));
                     var made = new Plan { Temp = tmp };
                     try { Unzip(one, tmp); var r = Folder(tmp, Need(p), Path.GetFileName(one), true); r.Temp = tmp; return r; }
@@ -444,6 +446,30 @@ namespace PitCrew
             if (paths.Any(x => Directory.Exists(x) || ".zip.uproject.rar.7z".Contains(Path.GetExtension(x).ToLowerInvariant()) && Path.GetExtension(x) != ""))
                 throw new Oops("Drop one zip, folder or project at a time. Several code files together are fine.");
             return Loose(paths, Need(p));
+        }
+
+        /// <summary>A zip of a whole project that can't go into the open one (none open, deleted, or a different game) is unpacked beside the zip.</summary>
+        static Plan NewProject(string zip, Project p)
+        {
+            string name;
+            try
+            {
+                using (var z = ZipFile.OpenRead(zip))
+                    name = z.Entries.Select(e => e.FullName.Replace('\\', '/').Split('/')).Where(s => s.Length <= 4 && !s.Any(Sys.IsJunk) && s.Last().EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
+                        .OrderBy(s => s.Length).Select(s => Path.GetFileNameWithoutExtension(s.Last())).FirstOrDefault();
+            }
+            catch (InvalidDataException) { return null; }          // the normal route explains it
+            if (name == null || p != null && File.Exists(p.File) && name.Equals(p.Name, StringComparison.OrdinalIgnoreCase)) return null;
+            string stem = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(zip)), Path.GetFileNameWithoutExtension(zip).Trim()), dir = stem;
+            for (int n = 2; Directory.Exists(dir) || File.Exists(dir); n++) dir = stem + " " + n;
+            try
+            {
+                Unzip(zip, dir);
+                string kind, file; FindRoot(dir, out kind, out file);
+                if (kind != "project") throw new Oops("There is no Unreal project in " + Path.GetFileName(zip) + ".");
+                return new Plan { What = Path.GetFileName(zip), SwitchTo = file, Unpacked = true };
+            }
+            catch { try { Directory.Delete(dir, true); } catch (Exception) { } throw; }
         }
 
         static Project Need(Project p) { if (p == null) throw new Oops("Choose your project first, by dropping its .uproject file here or pressing Choose project."); return p; }
