@@ -1,6 +1,6 @@
 using System.Reflection;
 // The one place the version number lives. The updater, the window and the file details all read it.
-[assembly: AssemblyVersion("1.1.1")]
+[assembly: AssemblyVersion("1.2.0")]
 [assembly: AssemblyTitle("Pit Crew")]
 [assembly: AssemblyProduct("Pit Crew")]
 [assembly: AssemblyDescription("Compiles Unreal projects by itself")]

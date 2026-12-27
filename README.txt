@@ -44,4 +44,6 @@ INSTALLED OR PORTABLE
   - Each PC you use it on still needs Unreal and Visual Studio's C++ tools.
 
 UPDATES
+  Private repository? Press "Sign in to GitHub" at the bottom and follow the
+  steps. The sign-in can only read PitCrew and is saved for this PC only.
   Pit Crew checks for a new version when it opens and shows "Update to ..." at the bottom.

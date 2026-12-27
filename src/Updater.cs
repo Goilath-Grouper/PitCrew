@@ -42,13 +42,13 @@ namespace PitCrew
         {
             try
             {
-                using (var r = Get(Releases + "/latest/download/latest.json")) using (var s = new StreamReader(r.GetResponseStream()))
+                using (var raw = GitHub.SignedIn ? GitHub.Asset("latest", "latest.json") : Get(Releases + "/latest/download/latest.json").GetResponseStream()) using (var s = new StreamReader(raw))
                 { var u = Read(s.ReadToEnd()); return new Version(u.Version) > new Version(Current) ? u : null; }
             }
             catch (WebException e)
             {
                 var r = e.Response as HttpWebResponse;
-                throw new Oops(r != null && r.StatusCode == HttpStatusCode.NotFound ? "No updates have been posted yet." : "Couldn't reach GitHub to check for updates.");
+                throw new Oops(r != null && r.StatusCode == HttpStatusCode.NotFound ? "No updates found. If your repository is private, press Sign in to GitHub at the bottom of the window." : "Couldn't reach GitHub to check for updates.");
             }
         }
 
@@ -58,7 +58,7 @@ namespace PitCrew
             bool ok = false;
             try
             {
-                using (var r = Get(Releases + "/download/v" + u.Version + "/PitCrew.exe")) using (var s = r.GetResponseStream()) using (var f = File.Create(to))
+                using (var s = GitHub.SignedIn ? GitHub.Asset("tags/v" + u.Version, "PitCrew.exe") : Get(Releases + "/download/v" + u.Version + "/PitCrew.exe").GetResponseStream()) using (var f = File.Create(to))
                 { var b = new byte[65536]; int n; long got = 0; while ((n = s.Read(b, 0, b.Length)) > 0 && (got += n) <= u.Size) f.Write(b, 0, n); }
                 ok = Matches(to, u);
                 if (!ok) throw new Oops("The download was incomplete or damaged, so it wasn't installed. Try again.");

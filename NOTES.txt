@@ -1,1 +1,1 @@
-Deleting a project's files no longer piles up error boxes. A dropped zip is unpacked and compiled straight away, even if it holds a whole new project.
+Sign in to GitHub to get updates from a private repository. Deleting a project's files no longer piles up error boxes. A dropped zip is unpacked and compiled straight away.

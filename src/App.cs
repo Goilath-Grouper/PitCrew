@@ -219,7 +219,15 @@ namespace PitCrew
             update.LinkClicked += (s, e) => { if (fresh != null) InstallUpdate(); else CheckUpdate(true); };
             foot.Controls.Add(update);
             where.Text = "Change Claude chat"; where.AutoSize = true; where.Font = update.Font; where.LinkColor = where.ActiveLinkColor = Ui.Amber; where.LinkBehavior = LinkBehavior.HoverUnderline; where.Margin = new Padding(Ui.S(14), Ui.S(3), 0, 0); where.Visible = false;
-            where.LinkClicked += (s, e) => PickChat(); foot.Controls.Add(where); root.Controls.Add(foot, 0, 6);
+            where.LinkClicked += (s, e) => PickChat();
+            var sign = new LinkLabel { AutoSize = true, Font = update.Font, LinkColor = Ui.Amber, ActiveLinkColor = Ui.Amber, LinkBehavior = LinkBehavior.HoverUnderline, Margin = new Padding(Ui.S(14), Ui.S(3), 0, 0) };
+            Action label = () => sign.Text = GitHub.SignedIn ? "Sign out of GitHub" : "Sign in to GitHub"; label();
+            sign.LinkClicked += (s, e) =>
+            {
+                if (GitHub.SignedIn) { if (Ask("Sign out of GitHub on this PC?")) GitHub.SignOut(); label(); }
+                else { bool done = SignIn(); label(); if (done) CheckUpdate(true); }
+            };
+            foot.Controls.Add(sign); foot.Controls.Add(where); root.Controls.Add(foot, 0, 6);
             Controls.Add(root);
 
             tray.Icon = Icon; tray.Text = "Pit Crew"; tray.Visible = true; tray.DoubleClick += (s, e) => Surface(); tray.BalloonTipClicked += (s, e) => Surface();
@@ -714,6 +722,79 @@ namespace PitCrew
                     Process.Start(new ProcessStartInfo(exe, "--updated " + Process.GetCurrentProcess().Id) { UseShellExecute = false }); exiting = true; Close();
                 });
             });
+        }
+
+        // ---- GitHub
+
+        static void Web(string url, string otherwise)
+        {
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+            catch (Exception) { MessageBox.Show("Open this address in your browser:\n\n" + otherwise, "Pit Crew"); }
+        }
+
+        bool SignIn()
+        {
+            const string make = "https://github.com/settings/apps/new?name=PitCrew-updates-Goilath&url=https://github.com/" + GitHub.Repo + "&public=false&webhook_active=false&contents=read";
+            using (var w = new Form { Text = "Sign in to GitHub", BackColor = Ui.Back, ForeColor = Ui.Text, Font = Font, AutoScaleMode = AutoScaleMode.None, ClientSize = new Size(Ui.S(600), Ui.S(330)), StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.FixedDialog })
+            using (var t = new System.Windows.Forms.Timer())
+            {
+                var why = Style(new Label(), 10, Ui.Dim, false); why.AutoEllipsis = false; why.TextAlign = ContentAlignment.TopLeft;
+                why.Text = "First time only: make a small GitHub app that can read your PitCrew repository and nothing else.\n\n"
+                    + "1. Press Make the app. Tick Enable Device Flow, then press Create GitHub App.\n"
+                    + "2. Choose Install App, pick Only select repositories, then PitCrew.\n"
+                    + "3. Copy the app's Client ID into the box below. Your other PCs only need this same ID.";
+                var id = new TextBox { Dock = DockStyle.Top, BackColor = Ui.Panel, ForeColor = Ui.Text, BorderStyle = BorderStyle.FixedSingle, Font = Ui.F(10), Margin = Padding.Empty, Text = set["ghClient"] };
+                var status = Style(new Label(), 11, Ui.Text, true); status.AutoEllipsis = false;
+                DeviceCode code = null; string client = null; bool working = false, ok = false; DateTime until = DateTime.MinValue;
+                Btn go = null;
+                go = new Btn("Sign in", true, () =>
+                {
+                    client = id.Text.Trim(); if (!GitHub.LooksLikeClientId(client)) { status.Text = "Paste the Client ID first. It isn't the App ID, which is just numbers."; return; }
+                    go.Enabled = id.Enabled = false; status.Text = "Asking GitHub for a code..."; t.Stop();
+                    ThreadPool.QueueUserWorkItem(_ =>
+                    {
+                        DeviceCode c = null; string err = null; try { c = GitHub.Start(client); } catch (Exception x) { err = x.Message; }
+                        try
+                        {
+                            w.BeginInvoke((Action)(() =>
+                            {
+                                if (err != null) { status.Text = err; go.Enabled = id.Enabled = true; return; }
+                                set["ghClient"] = client; code = c; until = DateTime.UtcNow.AddSeconds(c.Expires);
+                                try { Clipboard.SetText(c.User); } catch (ExternalException) { }
+                                status.Text = "Your code is " + c.User + " (copied). Paste it on the GitHub page and approve.";
+                                Web(c.Uri, c.Uri); t.Interval = c.Interval * 1000 + 500; t.Start();
+                            }));
+                        }
+                        catch (InvalidOperationException) { }          // the window was closed meanwhile
+                    });
+                });
+                t.Tick += (s, e) =>
+                {
+                    if (working) return;
+                    if (DateTime.UtcNow > until) { t.Stop(); status.Text = "The code ran out of time. Press Sign in to get a new one."; go.Enabled = id.Enabled = true; return; }
+                    working = true; var c = code; var cl = client;
+                    ThreadPool.QueueUserWorkItem(_ =>
+                    {
+                        bool done = false; string err = null; try { done = GitHub.Poll(cl, c); } catch (Exception x) { err = x.Message; }
+                        try
+                        {
+                            w.BeginInvoke((Action)(() =>
+                            {
+                                working = false; t.Interval = c.Interval * 1000 + 500;
+                                if (done) { ok = true; t.Stop(); w.DialogResult = DialogResult.OK; }
+                                else if (err != null) { t.Stop(); status.Text = err; go.Enabled = id.Enabled = true; }
+                            }));
+                        }
+                        catch (InvalidOperationException) { }
+                    });
+                };
+                var no = new Btn("Cancel", false, () => w.DialogResult = DialogResult.Cancel);
+                var makeIt = new Btn("Make the app", false, () => Web(make, make));
+                var box = Table(0, 34, 52, 40); box.Padding = new Padding(Ui.S(20), Ui.S(14), Ui.S(20), Ui.S(14));
+                box.Controls.Add(why, 0, 0); box.Controls.Add(id, 0, 1); box.Controls.Add(status, 0, 2); box.Controls.Add(Flow(go, no, makeIt), 0, 3);
+                w.Controls.Add(box); w.AcceptButton = go; w.CancelButton = no;
+                w.ShowDialog(this); t.Stop(); return ok;
+            }
         }
 
         // ---- Windows

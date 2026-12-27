@@ -5,6 +5,27 @@ static class Tests {
   static string Throws(Action a){ try{a();return null;}catch(Oops e){return e.Message;} }
   static string R(string f){return File.Exists(f)?File.ReadAllText(f):null;}
   static void Proj(string d,string v){ W(d+"/Game.uproject","{\"EngineAssociation\": \"5.8\", \"v\":\""+v+"\"}"); W(d+"/Source/GameEditor.Target.cs","Type = TargetType.Editor;"); W(d+"/Source/Game.Target.cs","Type = TargetType.Game;"); W(d+"/Source/Game/Game.Build.cs","x"); W(d+"/Source/Game/A.cpp","a"+v); W(d+"/Source/Game/Same.cpp","same"); }
+  // a pretend GitHub on this PC, to check the sign-in and the private download
+  static void SignInTests(string t){
+    Sys.Home=t+"/gh"; int port; var probe=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0); probe.Start(); port=((System.Net.IPEndPoint)probe.LocalEndpoint).Port; probe.Stop();
+    string at="http://localhost:"+port; var l=new System.Net.HttpListener(); l.Prefixes.Add(at+"/"); l.Start(); int polls=0; string leaked="no"; var sent=new System.Collections.Generic.List<string>();
+    new System.Threading.Thread(()=>{ try{ while(true){ var c=l.GetContext(); string path=c.Request.Url.AbsolutePath, auth=c.Request.Headers["Authorization"], form=new StreamReader(c.Request.InputStream).ReadToEnd(), body=""; int code=200;
+      if(path=="/login/device/code") body="{\"device_code\":\"dev\",\"user_code\":\"ABCD-1234\",\"verification_uri\":\"http://evil.example/\",\"interval\":1,\"expires_in\":900}";
+      else if(path=="/login/oauth/access_token"&&form.Contains("refresh_token=r1")) body="{\"access_token\":\"a2\",\"refresh_token\":\"r2\",\"expires_in\":28800}";
+      else if(path=="/login/oauth/access_token") body=++polls<2?"{\"error\":\"authorization_pending\"}":"{\"access_token\":\"a1\",\"refresh_token\":\"r1\",\"expires_in\":1}";
+      else if(path.EndsWith("/releases/latest")){ sent.Add(auth); body="{\"assets\":[{\"name\":\"latest.json\",\"url\":\""+at+"/asset/1\"},{\"name\":\"other\",\"url\":\"http://evil.example/x\"}]}"; }
+      else if(path=="/asset/1"){ sent.Add(auth); code=302; c.Response.RedirectLocation=at+"/storage"; }
+      else if(path=="/storage"){ leaked=auth??"none"; body="the file"; }
+      else code=404;
+      c.Response.StatusCode=code; var b=System.Text.Encoding.UTF8.GetBytes(body); c.Response.OutputStream.Write(b,0,b.Length); c.Response.Close(); } }catch(Exception){} }){IsBackground=true}.Start();
+    GitHub.Web=GitHub.Api=at; Ok(!GitHub.SignedIn,"starts signed out");
+    var d=GitHub.Start("Iv1.0123456789abcdef"); Ok(d.User=="ABCD-1234"&&d.Uri=="https://github.com/login/device","code shown, odd address ignored");
+    Ok(!GitHub.Poll("Iv1.0123456789abcdef",d)&&GitHub.Poll("Iv1.0123456789abcdef",d)&&GitHub.SignedIn,"waits, then signs in");
+    Ok(!System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(Sys.Home+"/github.dat")).Contains("a1"),"sign-in saved encrypted");
+    Ok(new StreamReader(GitHub.Asset("latest","latest.json")).ReadToEnd()=="the file","private file downloaded");
+    Ok(sent.Count==2&&sent[0]=="Bearer a2"&&sent[1]=="Bearer a2"&&leaked=="none","expired sign-in renewed, storage gets none of it");
+    GitHub.SignOut(); Ok(!GitHub.SignedIn,"signs out"); l.Stop();
+  }
   static int Main(){
     string t=Path.Combine(Path.GetTempPath(),"pc test "+Guid.NewGuid().ToString("N").Substring(0,6)); Sys.Home=t+"/home"; string g=t+"/My Game",n=t+"/new/Game";
     Proj(g,"1"); W(g+"/Source/Game/Old.cpp","old"); W(g+"/Plugins/DLSS/DLSS.uplugin","{}"); W(g+"/Plugins/Mine/Mine.uplugin","{}"); W(g+"/Plugins/Mine/Source/gone.cpp","g"); W(g+"/Saved/save.sav","mysave"); W(g+"/Binaries/x.dll","b");
@@ -51,4 +72,5 @@ static class Tests {
     W(t+"/old/settings.txt","older"); Sys.Home=null; Sys.FindHome(t+"/exe",t+"/old"); Ok(R(t+"/exe/Data/settings.txt")=="s"&&File.Exists(t+"/old/settings.txt"),"existing Data never overwritten");
     W(t+"/block/Data","a file"); Sys.Home=null; Ok(!Sys.FindHome(t+"/block",t+"/old")&&Sys.Home==t+"/old","falls back when the folder can't be written");
     if(Sys.Windows){ string real=Path.GetFullPath(g+"/Game.uproject"); Ok(Sys.OnThisDrive("Q"+real.Substring(1),t)==real,"drive letter changed"); }
+    SignInTests(t);
     Directory.Delete(t,true); Console.WriteLine(bad+" failed"); return bad; } }
