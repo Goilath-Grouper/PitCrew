@@ -47,7 +47,7 @@ namespace PitCrew
         protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
         protected override void OnPaint(PaintEventArgs e)
         {
-            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.Clear(Parent == null ? Ui.Back : Parent.BackColor);
+            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.Clear(Parent == null || Parent.BackColor.A < 255 ? Ui.Back : Parent.BackColor);
             Color fill = Main ? (over ? Color.FromArgb(255, 193, 77) : Ui.Amber) : (over ? Color.FromArgb(56, 61, 70) : Color.FromArgb(43, 47, 55));
             if (down) fill = ControlPaint.Dark(fill, 0.02f);
             Color ink = Main ? Color.FromArgb(28, 22, 8) : Ui.Text;

@@ -2,7 +2,7 @@
 
 Compiles your Unreal Engine project by itself whenever its files change. For Windows 10 and 11.
 
-![Pit Crew showing a finished compile](docs/screenshot.png)
+![Pit Crew showing a compile error with a Send to Claude button](docs/screenshot.png)
 
 - **Compiles by itself** and shows the errors in a plain list
 - **Send to Claude** opens your chat with the errors and the code around them ready to paste
