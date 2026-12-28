@@ -98,6 +98,10 @@ Ok ([Wins]::Boxes($p.Id) -eq 0) 'no boxes after the zip'
 $given = "$([Environment]::GetFolderPath('MyDocuments'))\Give to Claude.txt"
 $text = Get-Content $given -Raw
 Ok ($text -match 'Compile finished: worked' -and $text -match 'Unreal says' -and $text -match 'Share game' -and $text -match 'Copied:') 'log: in Documents with what happened'
+Ok ([Click]::Button($p.MainWindowHandle, 'Plugins...')) 'plugins: button is there'
+$script:plug = [IntPtr]::Zero
+Ok (Until 20 { $script:plug = [Top]::FindWindow([NullString]::Value, 'Plugins for Game (Unreal 9.8.0)'); $script:plug -ne [IntPtr]::Zero }) 'plugins: window opens'
+Ok ([Click]::Button($script:plug, 'Add to this project')) 'plugins: buttons are in it'
 Ok (!(Test-Path "$port\Data\crash.txt")) 'no crashes'
 Ok (Until 30 { (Test-Path "$work\Latest\Game-Windows.zip") -and (Test-Path "$work\Latest\latest.json") }) 'builds: packed game copied to the latest folder'
 Shut $p
