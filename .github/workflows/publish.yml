@@ -1,7 +1,6 @@
 name: Publish update
 
-# Every upload is built and tested. It is only released when someone presses "Run workflow" on the Actions page,
-# and then only if its version number hasn't been posted yet.
+# Every upload is built and tested, then published by itself if its version number hasn't been posted yet.
 on:
   push:
     branches: [main]
@@ -30,7 +29,6 @@ jobs:
           ./test/windows.ps1
 
       - name: Publish
-        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
