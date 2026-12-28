@@ -172,7 +172,7 @@ namespace PitCrew
         {
             Log.On = set.Flag("log", true);
             Log.Write("---- Pit Crew " + Updater.Current + " started from " + Application.StartupPath + " on " + Environment.OSVersion.VersionString);
-            Text = Updater.Installed(Application.ExecutablePath) ? "Pit Crew" : "Pit Crew (portable)"; BackColor = Ui.Back; ForeColor = Ui.Text; Font = Ui.F(9.75f); AutoScaleMode = AutoScaleMode.None; KeyPreview = true; AllowDrop = true; DoubleBuffered = true;
+            Text = Updater.Installed(Application.ExecutablePath) ? "Pit Crew" : "Pit Crew (portable)"; BackColor = Ui.Back; ForeColor = Ui.Text; Font = Ui.F(9.75f); if (Sys.Second) Text += " - second project"; AutoScaleMode = AutoScaleMode.None; KeyPreview = true; AllowDrop = true; DoubleBuffered = true;
             var area = Screen.PrimaryScreen.WorkingArea;
             ClientSize = new Size(Math.Min(Ui.S(860), area.Width - 40), Math.Min(Ui.S(744), area.Height - 60)); MinimumSize = new Size(Math.Min(Ui.S(850), area.Width), Math.Min(Ui.S(600), area.Height)); StartPosition = FormStartPosition.CenterScreen;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { Icon = SystemIcons.Application; }
@@ -240,7 +240,14 @@ namespace PitCrew
             relabel = label; foot.Controls.Add(sign); foot.Controls.Add(where);
             var record = new LinkLabel { Text = "Show log", AutoSize = true, Font = update.Font, LinkColor = Ui.Amber, ActiveLinkColor = Ui.Amber, LinkBehavior = LinkBehavior.HoverUnderline, Margin = new Padding(Ui.S(14), Ui.S(3), 0, 0) };
             record.LinkClicked += (s, e) => { Log.Write("Show log"); try { Process.Start("explorer.exe", "/select,\"" + Log.File + "\""); } catch (Exception x) { Warn("The log is at " + Log.File + "\n\n" + x.Message); } };
-            foot.Controls.Add(record); root.Controls.Add(foot, 0, 6);
+            foot.Controls.Add(record);
+            if (!Sys.Second)
+            {
+                var two = new LinkLabel { Text = "Open second project", AutoSize = true, Font = update.Font, LinkColor = Ui.Amber, ActiveLinkColor = Ui.Amber, LinkBehavior = LinkBehavior.HoverUnderline, Margin = new Padding(Ui.S(14), Ui.S(3), 0, 0) };
+                two.LinkClicked += (s, e) => OpenSecond();
+                foot.Controls.Add(two);
+            }
+            root.Controls.Add(foot, 0, 6);
             Controls.Add(root);
 
             tray.Icon = Icon; tray.Text = "Pit Crew"; tray.Visible = true; tray.DoubleClick += (s, e) => Surface(); tray.BalloonTipClicked += (s, e) => Surface();
@@ -929,6 +936,23 @@ namespace PitCrew
             return base.ProcessCmdKey(ref m, k);
         }
 
+        /// <summary>A second window for another project, such as a phone version beside the PC one.</summary>
+        void OpenSecond()
+        {
+            // both versions usually have the same name, so an update found by itself could land in the wrong one
+            if (set.Flag("addAuto", false))
+            {
+                set.Flag("addAuto", (object)false);
+                foreach (var c in Boxes(this).Where(c => c.Text == "Add what it finds without asking")) c.Checked = false;
+                Info("\"Add what it finds without asking\" is now off, so an update for one version can't land in the other by itself. Drop each update on the window it belongs to.");
+            }
+            Log.Write("Open second project");
+            try { Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--second") { UseShellExecute = false }); }
+            catch (Exception x) { Warn("The second window couldn't be opened.\n\n" + x.Message); }
+        }
+
+        static IEnumerable<CheckBox> Boxes(Control top) { return top.Controls.Cast<Control>().SelectMany(c => (c is CheckBox ? new[] { (CheckBox)c } : new CheckBox[0]).Concat(Boxes(c))); }
+
         void Inbox()
         {
             string d = Sys.Inbox; if (!Directory.Exists(d)) return;
@@ -943,6 +967,7 @@ namespace PitCrew
 
         void CheckUpdate(bool asked)
         {
+            if (Sys.Second) { if (asked) Info("Update Pit Crew from the first window."); return; }     // two copies must not replace the program at once
             nextCheck = DateTime.UtcNow.AddHours(12); if (checking || fresh != null) return;
             checking = true; if (asked) update.Text = "Checking...";
             ThreadPool.QueueUserWorkItem(_ =>
@@ -1098,7 +1123,8 @@ namespace PitCrew
         {
             int u = Array.IndexOf(args, "--updated"), id;      // let the version being replaced close first
             if (u >= 0) { if (u + 1 < args.Length && int.TryParse(args[u + 1], out id)) try { using (var q = Process.GetProcessById(id)) q.WaitForExit(20000); } catch (ArgumentException) { } args = args.Take(u).ToArray(); }
-            bool first; using (var one = new Mutex(true, "PitCrew.One", out first))
+            Sys.Second = args.Contains("--second");
+            bool first; using (var one = new Mutex(true, Sys.Second ? "PitCrew.Two" : "PitCrew.One", out first))
             {
                 var paths = args.Where(a => !a.StartsWith("--")).Select(a => { try { return Path.GetFullPath(a); } catch (Exception) { return a; } }).ToArray();
                 if (!first)
@@ -1107,6 +1133,11 @@ namespace PitCrew
                     File.WriteAllLines(t + ".tmp", paths); if (Sys.Windows) AllowSetForegroundWindow(-1); File.Move(t + ".tmp", t + ".txt"); return;
                 }
                 bool beside = Sys.FindHome(Application.StartupPath, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PitCrew"));
+                if (Sys.Second)
+                {
+                    string main = Sys.Home; Sys.Home = Path.Combine(main, "Second"); Log.File = Path.Combine(Path.GetDirectoryName(Log.File), "Give to Claude 2.txt");
+                    try { Sys.SeedSecond(main, Sys.Home); } catch (Exception x) { Log.Write("Couldn't copy settings to the second window: " + x.Message); }
+                }
                 foreach (var old in new[] { Sys.Inbox, Path.Combine(Sys.Home, "Unpacked") }) try { Directory.Delete(old, true); } catch (Exception) { }
                 Updater.CleanUp(Application.ExecutablePath);
                 Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);

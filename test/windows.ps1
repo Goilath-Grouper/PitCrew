@@ -107,6 +107,12 @@ Ok ([Click]::Button($p.MainWindowHandle, 'Plugins...')) 'plugins: button is ther
 $script:plug = [IntPtr]::Zero
 Ok (Until 20 { $script:plug = [Top]::FindWindow([NullString]::Value, 'Plugins for Game (Unreal 9.8.0)'); $script:plug -ne [IntPtr]::Zero }) 'plugins: window opens'
 Ok ([Click]::Button($script:plug, 'Add to this project')) 'plugins: buttons are in it'
+Start-Process "$port\PitCrew.exe" '--second'
+Ok (Until 20 { [Top]::FindWindow([NullString]::Value, 'Pit Crew (portable) - second project') -ne [IntPtr]::Zero }) 'two: second window opens beside the first'
+Ok (Until 10 { Test-Path "$port\Data\Second\settings.txt" }) 'two: it has its own settings'
+Start-Sleep 3
+Ok (!$p.HasExited -and !(Test-Path "$port\Data\Second\crash.txt")) 'two: both keep running'
+Get-Process PitCrew | Where-Object { $_.Id -ne $p.Id } | Stop-Process -Force
 Ok (!(Test-Path "$port\Data\crash.txt")) 'no crashes'
 Ok (Until 30 { (Test-Path "$work\Latest\Game-Windows.zip") -and (Test-Path "$work\Latest\latest.json") }) 'builds: packed game copied to the latest folder'
 Shut $p

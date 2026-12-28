@@ -34,6 +34,11 @@ SHARING A NEW VERSION
   Share game asks for the version number and patch notes first. Press Remove from project in the Plugins window
   to take a plugin out. When there are more than five old builds, Pit Crew asks before deleting the oldest.
 
+TWO PROJECTS
+  Press Open second project at the bottom for another window, with its own project, history and backups.
+  Both watch their files. Unreal compiles one at a time, so the other waits its turn. Compiling checks the PC
+  editor build, so phone-only errors show up when you package for the phone.
+
 IF IT DOESN'T COMPILE
   Press Send to Claude. The first time, paste the link to your project's Claude chat.
   Pit Crew opens that chat, pastes the errors and presses Enter for you. Leave Claude in front for a few seconds.

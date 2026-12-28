@@ -20,7 +20,21 @@ namespace PitCrew
         public static readonly bool Windows = Environment.OSVersion.Platform == PlatformID.Win32NT;
         /// <summary>Settings, logs and backups. Kept beside the program so the whole folder can be moved.</summary>
         public static string Home = Environment.GetEnvironmentVariable("PITCREW_HOME");
-        public static string Inbox { get { return Path.Combine(Path.GetTempPath(), "PitCrew-Inbox"); } }
+        public static string Inbox { get { return Path.Combine(Path.GetTempPath(), Second ? "PitCrew-Inbox2" : "PitCrew-Inbox"); } }
+        /// <summary>This is the second window, for a second project. It has its own settings, history and backups.</summary>
+        public static bool Second;
+
+        /// <summary>The second window's first run: it starts with the same sign-ins, chat links and plugin library, but no project.</summary>
+        public static void SeedSecond(string main, string home)
+        {
+            string to = Path.Combine(home, "settings.txt"), from = Path.Combine(main, "settings.txt");
+            if (File.Exists(to)) return;
+            Directory.CreateDirectory(home);
+            foreach (var f in Directory.Exists(main) ? Directory.GetFiles(main, "github*.dat") : new string[0]) File.Copy(f, Path.Combine(home, Path.GetFileName(f)), true);
+            var keep = (File.Exists(from) ? File.ReadAllLines(from) : new string[0]).Where(l => !l.StartsWith("project\t") && !l.StartsWith("addAuto\t")).ToList();
+            if (!keep.Any(l => l.StartsWith("pluginLib\t") && l.Length > 10)) { keep.RemoveAll(l => l.StartsWith("pluginLib\t")); keep.Add("pluginLib\t" + Path.Combine(main, "Plugins")); }
+            File.WriteAllLines(to, keep.ToArray());
+        }
 
         /// <summary>Picks the Data folder next to the program and brings over what version 1.0 kept in AppData. False if that folder can't be written to.</summary>
         public static bool FindHome(string exeDir, string old)

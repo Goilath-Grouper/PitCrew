@@ -1,1 +1,1 @@
-Share game asks for the new version number and patch notes. Plugins can be removed from a project. Old builds past five are offered for deletion.
+Open second project: a second window for another project, such as a phone version beside the PC one.

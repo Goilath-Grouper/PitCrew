@@ -115,6 +115,9 @@ static class Tests {
       string o=t+"/trim"; for(int k=1;k<=7;k++) W(o+"/1.0."+k+" saved 2026-01-0"+k+" 10.00.00/G.zip","z"); W(o+"/mine/keep.zip","z"); W(o+"/1.0.1 saved 2026-01-01 10.00.00/notes.txt","n");
       var ex=Builds.Extra(o,5); Ok(ex.Length==2&&ex.All(d=>d.Contains("1.0.1 ")||d.Contains("1.0.2 ")),"only the oldest of Pit Crew's own folders");
       foreach(var d in ex) Builds.Delete(d); Ok(File.Exists(o+"/mine/keep.zip")&&File.Exists(o+"/1.0.1 saved 2026-01-01 10.00.00/notes.txt")&&!Directory.Exists(o+"/1.0.2 saved 2026-01-02 10.00.00"),"other files are left"); }
+    // the second window's settings
+    { string m=t+"/main2", h=m+"/Second"; W(m+"/settings.txt","project\tC:/a.uproject\naddAuto\t1\nfolders\tD:/x"); Sys.SeedSecond(m,h); var st=R(h+"/settings.txt");
+      Ok(!st.Contains("project\t")&&!st.Contains("addAuto")&&st.Contains("folders\tD:/x")&&st.Contains("pluginLib\t"),"second window starts with no project"); }
     // sending errors to Claude
     Ok(Builder.IsClaudeWindow("claude","Claude")&&Builder.IsClaudeWindow("chrome","Drag game - Claude - Google Chrome")&&Builder.IsClaudeWindow("msedge","Claude and 3 more pages - Personal - Microsoft Edge")&&Builder.IsClaudeWindow("firefox","Claude \u2014 Mozilla Firefox"),"Claude windows");
     Ok(!Builder.IsClaudeWindow("notepad","Give to Claude.txt - Notepad")&&!Builder.IsClaudeWindow("PitCrew","Send errors to Claude")&&!Builder.IsClaudeWindow("chrome","Give to Claude.txt - Google Chrome")&&!Builder.IsClaudeWindow("chrome","Claude Monet - Wikipedia - Google Chrome"),"other windows are left alone");
