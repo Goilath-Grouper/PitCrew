@@ -30,6 +30,10 @@ PLUGINS
   project. Find plugins searches GitHub and shows which Unreal version each one says it is for.
   This works on Unreal projects. A finished, packaged game can't take new plugins.
 
+SHARING A NEW VERSION
+  Share game asks for the version number and patch notes first. Press Remove from project in the Plugins window
+  to take a plugin out. When there are more than five old builds, Pit Crew asks before deleting the oldest.
+
 IF IT DOESN'T COMPILE
   Press Send to Claude. The first time, paste the link to your project's Claude chat.
   Pit Crew opens that chat, pastes the errors and presses Enter for you. Leave Claude in front for a few seconds.

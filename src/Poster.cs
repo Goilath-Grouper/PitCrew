@@ -134,6 +134,32 @@ namespace PitCrew
             catch (KeyNotFoundException) { return null; }
         }
 
+        static readonly Regex Ours = new Regex(@"^(?:\d{1,5}\.\d{1,5}\.\d{1,5}|Build) saved (\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d)(?: \(\d+\))?$");
+
+        /// <summary>Old builds beyond the newest few, newest first. Only folders Pit Crew named itself.</summary>
+        public static string[] Extra(string old, int keep)
+        {
+            if (!Directory.Exists(old)) return new string[0];
+            return Directory.GetDirectories(old).Where(d => Ours.IsMatch(Path.GetFileName(d))).OrderByDescending(d => Ours.Match(Path.GetFileName(d)).Groups[1].Value, StringComparer.Ordinal).Skip(keep).ToArray();
+        }
+
+        /// <summary>Deletes what Pit Crew put there. A folder holding anything else stays.</summary>
+        public static void Delete(string dir)
+        {
+            foreach (var f in Directory.GetFiles(dir, "*.zip").Concat(Directory.GetFiles(dir, "latest.json"))) File.Delete(f);
+            if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
+        }
+
+        /// <summary>The version to offer for the next build: one up, unless the number has already moved on from what was last packed.</summary>
+        public static string Next(string now, string packed)
+        {
+            var m = Regex.Match(now, @"^(\d{1,5}\.\d{1,5}\.)(\d{1,4})$");
+            return m.Success && now == packed ? m.Groups[1].Value + (int.Parse(m.Groups[2].Value) + 1) : now;
+        }
+
+        /// <summary>The version of the whole build in a folder, or "".</summary>
+        public static string VersionIn(string dir) { var b = In(dir); return b == null ? "" : b[0]; }
+
         /// <summary>Copies the build in from into latest. Returns what happened, or null when there was nothing to copy.</summary>
         public static string Keep(string from, string latest, string old, DateTime now)
         {

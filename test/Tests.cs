@@ -110,6 +110,11 @@ static class Tests {
       var r=PluginLib.Search("x","5.8.0"); Ok(r.Count==2&&r[0].Repo=="a/Repo"&&r[0].Fit.Rank==0&&r[0].License=="MIT"&&r[1].Fit.Rank==1,"search: plugins only, best version first");
       var at=PluginLib.Download(r[0],t+"/dlib"); Ok(File.Exists(at+"/Far.uplugin")&&File.Exists(at+"/Source/f.cpp"),"download lands in the library");
       web.Stop(); }
+    // next version, and trimming old builds
+    { Ok(Builds.Next("1.2.9","1.2.9")=="1.2.10"&&Builds.Next("1.3.0","1.2.9")=="1.3.0"&&Builds.Next("1.0.0","")=="1.0.0","next version");
+      string o=t+"/trim"; for(int k=1;k<=7;k++) W(o+"/1.0."+k+" saved 2026-01-0"+k+" 10.00.00/G.zip","z"); W(o+"/mine/keep.zip","z"); W(o+"/1.0.1 saved 2026-01-01 10.00.00/notes.txt","n");
+      var ex=Builds.Extra(o,5); Ok(ex.Length==2&&ex.All(d=>d.Contains("1.0.1 ")||d.Contains("1.0.2 ")),"only the oldest of Pit Crew's own folders");
+      foreach(var d in ex) Builds.Delete(d); Ok(File.Exists(o+"/mine/keep.zip")&&File.Exists(o+"/1.0.1 saved 2026-01-01 10.00.00/notes.txt")&&!Directory.Exists(o+"/1.0.2 saved 2026-01-02 10.00.00"),"other files are left"); }
     // sending errors to Claude
     Ok(Builder.IsClaudeWindow("claude","Claude")&&Builder.IsClaudeWindow("chrome","Drag game - Claude - Google Chrome")&&Builder.IsClaudeWindow("msedge","Claude and 3 more pages - Personal - Microsoft Edge")&&Builder.IsClaudeWindow("firefox","Claude \u2014 Mozilla Firefox"),"Claude windows");
     Ok(!Builder.IsClaudeWindow("notepad","Give to Claude.txt - Notepad")&&!Builder.IsClaudeWindow("PitCrew","Send errors to Claude")&&!Builder.IsClaudeWindow("chrome","Give to Claude.txt - Google Chrome")&&!Builder.IsClaudeWindow("chrome","Claude Monet - Wikipedia - Google Chrome"),"other windows are left alone");

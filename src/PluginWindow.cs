@@ -13,9 +13,19 @@ namespace PitCrew
     {
         string PluginFolder { get { return set["pluginLib"] != "" ? set["pluginLib"] : Path.Combine(Sys.Home, "Plugins"); } }
 
+        void RemovePlugin(PluginInfo one, Project q)
+        {
+            if (busy || builder != null || sharing != null) { Warn("Pit Crew is busy right now. Try again when it's finished."); return; }
+            if (Engine.IsRunning()) { Warn("Close Unreal first, then remove it."); return; }
+            busy = true; Buttons(); Log.Write("Removing plugin " + one.Name);
+            var plan = new Plan { What = "Removed " + one.Name };
+            try { plan.Removes.AddRange(Sys.Files(one.Dir, true)); } catch (Exception x) { Finish(plan); Warn(x.Message); return; }
+            Do(plan, new string[0], q);
+        }
+
         void PluginsWindow()
         {
-            var q = p; string add = null;
+            var q = p; string add = null; PluginInfo drop = null;
             string engineVersion = q == null ? "" : engine != null ? Engine.Version(engine) : q.Association;
             using (var w = new Form { Text = q == null ? "Plugins" : "Plugins for " + q.Name + " (Unreal " + engineVersion + ")", BackColor = Ui.Back, ForeColor = Ui.Text, Font = Font, AutoScaleMode = AutoScaleMode.None, ClientSize = new Size(Ui.S(720), Ui.S(520)), StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.FixedDialog, AllowDrop = true })
             {
@@ -73,6 +83,25 @@ namespace PitCrew
                 var file = new Btn("Add a zip...", false, () => { using (var d = new OpenFileDialog { Filter = "Plugin zips|*.zip", Multiselect = true }) if (d.ShowDialog(w) == DialogResult.OK) import(d.FileNames); });
                 var openLib = new Btn("Open library", false, () => { try { Directory.CreateDirectory(PluginFolder); System.Diagnostics.Process.Start(PluginFolder); } catch (Exception x) { Warn(x.Message); } });
                 var move = new Btn("Library folder...", false, () => { using (var d = new FolderBrowserDialog { Description = "Choose where your plugins are kept", SelectedPath = PluginFolder }) if (d.ShowDialog(w) == DialogResult.OK) { set["pluginLib"] = d.SelectedPath; fill(); } });
+                Btn take = null;
+                take = new Btn("Remove from project...", false, () =>
+                {
+                    if (q == null) { Warn("Choose your project first."); return; }
+                    var inside = PluginLib.List(Path.Combine(q.Dir, "Plugins"));
+                    if (inside.Count == 0) { Warn(q.Name + " has no plugins of its own."); return; }
+                    var menu = new ContextMenuStrip();
+                    foreach (var i in inside)
+                    {
+                        var one = i;
+                        menu.Items.Add(one.Name, null, (s, e) =>
+                        {
+                            bool listed = false; try { listed = File.ReadAllText(q.File).Contains("\"" + one.Name + "\""); } catch (IOException) { }
+                            if (!Ask("Remove " + one.Name + " from " + q.Name + "?\n\nIts files are backed up, so you can undo it." + (listed ? "\n\nYour project file also lists it. Turn it off in Unreal's Plugins window first, or Unreal will say it's missing." : ""))) return;
+                            drop = one; w.Close();
+                        });
+                    }
+                    menu.Show(take, new Point(0, take.Height));
+                });
                 var find = new Btn("Find plugins", false, search);
                 var get = new Btn("Download to library", false, () =>
                 {
@@ -88,7 +117,7 @@ namespace PitCrew
                 var t = Table(24, 0, 40, 30, 34, 0, 24, 40); t.Padding = new Padding(Ui.S(20), Ui.S(12), Ui.S(20), Ui.S(12));
                 var h1 = Style(new Label(), 10, Ui.Text, true); h1.Text = "Your library";
                 var h2 = Style(new Label(), 10, Ui.Text, true); h2.Text = "Find more";
-                t.Controls.Add(h1, 0, 0); t.Controls.Add(mine, 0, 1); t.Controls.Add(Flow(addIt, file, openLib, move), 0, 2); t.Controls.Add(h2, 0, 3);
+                t.Controls.Add(h1, 0, 0); t.Controls.Add(mine, 0, 1); t.Controls.Add(Flow(addIt, take, file, openLib, move), 0, 2); t.Controls.Add(h2, 0, 3);
                 t.Controls.Add(Flow(words, find, fab), 0, 4); t.Controls.Add(online, 0, 5); t.Controls.Add(status, 0, 6); t.Controls.Add(Flow(get, page), 0, 7);
                 words.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; search(); } };
                 w.DragEnter += (s, e) => e.Effect = Dropped(e) != null ? DragDropEffects.Copy : DragDropEffects.None;
@@ -97,6 +126,7 @@ namespace PitCrew
             }
             // the usual way in: it asks first, keeps a backup, copies into Plugins and compiles
             if (add != null) Take(new[] { add });
+            if (drop != null) RemovePlugin(drop, q);
         }
     }
 }

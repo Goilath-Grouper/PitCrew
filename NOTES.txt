@@ -1,1 +1,1 @@
-New Plugins button: keep a plugin library, add plugins to your project, and search GitHub for ones that suit your Unreal version.
+Share game asks for the new version number and patch notes. Plugins can be removed from a project. Old builds past five are offered for deletion.

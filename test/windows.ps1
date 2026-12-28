@@ -78,9 +78,14 @@ Ok ([Click]::Button($script:sign, 'Cancel')) 'post: sign-in can be cancelled'
 Ok (Until 10 { $h = [Top]::FindWindow([NullString]::Value, 'Sign in to post games'); if ($h -ne [IntPtr]::Zero) { [void][Click]::Button($h, 'Cancel') }; $h -eq [IntPtr]::Zero }) 'post: sign-in closes'
 # Share game that packs a game goes on to posting without being asked to
 "@echo off`r`ncd /d `"%~dp0Saved\Share`"`r`ncopy /b latest.json+,, >nul" | Set-Content "$game\Share Game.bat"
+'1.0.0' | Set-Content "$game\Version.txt"
 Start-Sleep 3
 $p.Refresh()
 Ok ([Click]::Button($p.MainWindowHandle, 'Share game')) 'auto post: share pressed'
+$script:ask = [IntPtr]::Zero
+Ok (Until 20 { $script:ask = [Top]::FindWindow([NullString]::Value, 'New version of Game'); $script:ask -ne [IntPtr]::Zero }) 'version: asked before sharing'
+Ok (Until 10 { $h = [Top]::FindWindow([NullString]::Value, 'New version of Game'); if ($h -ne [IntPtr]::Zero) { [void][Click]::Button($h, 'Share game') }; $h -eq [IntPtr]::Zero }) 'version: box closes'
+Ok ((Get-Content "$game\Version.txt" -Raw).Trim() -eq '1.0.1') 'version: moved up by one'
 Ok (Until 30 { $script:sign = [Top]::FindWindow([NullString]::Value, 'Sign in to post games'); $script:sign -ne [IntPtr]::Zero }) 'auto post: posting starts by itself'
 Ok ([Click]::Button($script:sign, 'Cancel')) 'auto post: can still be cancelled'
 Start-Sleep 2

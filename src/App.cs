@@ -9,6 +9,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -523,7 +524,39 @@ namespace PitCrew
         string ShareBat { get { return Path.Combine(p.Dir, "Share Game.bat"); } }
 
         /// <summary>It asks questions of its own, so it gets a window. Nothing else is built or copied until that closes.</summary>
-        void ShareGame() { if (p != null) Batch(ShareBat); }
+        void ShareGame() { if (p != null && !busy && builder == null && sharing == null && !Missing() && File.Exists(ShareBat) && NewVersion()) Batch(ShareBat); }
+
+        /// <summary>Players are only offered a build with a higher number, so ask for it, and for the notes, before packing. True to carry on.</summary>
+        bool NewVersion()
+        {
+            string vf = Path.Combine(p.Dir, "Version.txt"), nf = Path.Combine(p.Dir, "NOTES.txt"), was, notes;
+            try { if (!File.Exists(vf)) return true; was = File.ReadAllText(vf).Trim(); notes = File.Exists(nf) ? File.ReadAllText(nf).Replace("\r\n", "\n").Replace("\n", "\r\n").Trim() : ""; }
+            catch (Exception) { return true; }              // Share Game reports unreadable files itself
+            using (var w = new Form { Text = "New version of " + p.Name, BackColor = Ui.Back, ForeColor = Ui.Text, Font = Font, AutoScaleMode = AutoScaleMode.None, ClientSize = new Size(Ui.S(520), Ui.S(360)), StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.FixedDialog })
+            {
+                var t = Table(24, 40, 24, 0, 40); t.Padding = new Padding(Ui.S(20), Ui.S(12), Ui.S(20), Ui.S(12));
+                var h1 = Style(new Label(), 10, Ui.Text, true); h1.Text = "Version (it was " + was + ")";
+                var h2 = Style(new Label(), 10, Ui.Text, true); h2.Text = "Patch notes";
+                var ver = new TextBox { Text = Builds.Next(was, Builds.VersionIn(Path.Combine(p.Dir, "Saved", "Share"))), Width = Ui.S(160), BackColor = Ui.Panel, ForeColor = Ui.Text, BorderStyle = BorderStyle.FixedSingle, Font = Ui.F(11) };
+                var text = new TextBox { Text = notes, Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, BackColor = Ui.Panel, ForeColor = Ui.Text, BorderStyle = BorderStyle.FixedSingle, Font = Ui.F(10) };
+                var ok = new Btn("Share game", true, () =>
+                {
+                    string v = ver.Text.Trim();
+                    if (!Regex.IsMatch(v, @"^\d{1,5}\.\d{1,5}\.\d{1,5}$")) { Warn("The version needs three numbers, like 1.2.0."); return; }
+                    try
+                    {
+                        if (v != was) File.WriteAllText(vf, v + "\r\n");
+                        if (text.Text.Trim() != notes) File.WriteAllText(nf, text.Text.Trim() + "\r\n");
+                    }
+                    catch (Exception x) { Warn("The version couldn't be saved.\n\n" + x.Message); return; }
+                    Log.Write("Sharing version " + v); w.DialogResult = DialogResult.OK;
+                });
+                var no = new Btn("Cancel", false, () => w.DialogResult = DialogResult.Cancel);
+                t.Controls.Add(h1, 0, 0); t.Controls.Add(ver, 0, 1); t.Controls.Add(h2, 0, 2); t.Controls.Add(text, 0, 3); t.Controls.Add(Flow(ok, no), 0, 4);
+                w.Controls.Add(t); w.CancelButton = no;
+                return w.ShowDialog(this) == DialogResult.OK;
+            }
+        }
 
         /// <summary>Play Game.bat and Share Game.bat both build, so only one thing runs at a time.</summary>
         void Batch(string bat)
@@ -571,9 +604,23 @@ namespace PitCrew
                 Post(() =>
                 {
                     if (err != null) { Log.Write("Couldn't copy the build: " + err); Warn("The new build couldn't be put in " + latest + ".\n\n" + err + "\n\nIt is still in Saved\\Share."); }
-                    else if (said != null) { Log.Write(said); Notify("Latest build saved", said, ToolTipIcon.Info); }
+                    else if (said != null) { Log.Write(said); Notify("Latest build saved", said, ToolTipIcon.Info); TrimBuilds(Builds.OldFor(latest, old)); }
                 });
             });
+        }
+
+        const int KeepOld = 5;
+
+        void TrimBuilds(string old)
+        {
+            try
+            {
+                var extra = Builds.Extra(old, KeepOld); if (extra.Length == 0) return;
+                string names = string.Join("\n", extra.Take(8).Select(Path.GetFileName).ToArray()) + (extra.Length > 8 ? "\nand " + (extra.Length - 8) + " more" : "");
+                if (!Ask("Your old versions folder has more than " + KeepOld + " builds. Delete the oldest?\n\n" + names + "\n\nThis can't be undone. Cancel keeps them all.")) return;
+                foreach (var d in extra) { Builds.Delete(d); Log.Write("Deleted old build " + d); }
+            }
+            catch (Exception x) { Warn("The old builds couldn't all be deleted.\n\n" + x.Message); }
         }
 
         void BuildFolders()
@@ -803,7 +850,7 @@ namespace PitCrew
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 string err = null; try { Intake.Apply(plan, q); } catch (Exception x) { err = x.Message; }
-                Post(() => { Finish(plan); Log.Write(err != null ? "Copying failed: " + err : "Copied:" + string.Concat(plan.Copies.Select(c => "\n  " + c.To).Concat(plan.Removes.Select(r => "\n  removed " + r)).ToArray())); if (err != null) Warn(err); else { Seen(paths, q); Say(Light.Staged, "Files added", "Compiling next."); if (paths.Any(f => f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))) forced = true; } });
+                Post(() => { Finish(plan); Log.Write(err != null ? "Copying failed: " + err : "Copied:" + string.Concat(plan.Copies.Select(c => "\n  " + c.To).Concat(plan.Removes.Select(r => "\n  removed " + r)).ToArray())); if (err != null) Warn(err); else { Seen(paths, q); Say(Light.Staged, plan.What.StartsWith("Removed ") ? "Plugin removed" : "Files added", "Compiling next."); if (paths.Any(f => f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))) forced = true; } });
             });
         }
 
