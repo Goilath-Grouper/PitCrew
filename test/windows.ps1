@@ -40,8 +40,11 @@ try {
   $r = New-Object W+R; [void][W]::GetWindowRect($p.MainWindowHandle, [ref]$r); $b = New-Object Drawing.Bitmap ($r.r - $r.l), ($r.b - $r.t); $g = [Drawing.Graphics]::FromImage($b); $h = $g.GetHdc(); [void][W]::PrintWindow($p.MainWindowHandle, $h, 2); $g.ReleaseHdc($h)
   $b.Save("$PWD\out\shot.png"); Write-Host "SHOT $([Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\out\shot.png")))"
 } catch { Write-Host "No picture: $_" }
+Remove-Item "$work\args.txt" -ErrorAction SilentlyContinue
 Compress-Archive "$work\new\*" "$scan\Game v2.zip"
-Ok (Until 60 { Test-Path "$scan\Game v2 compiled.zip" }) 'finds an update, adds it, compiles and renames it'
+Ok (Until 60 { ((Get-Content "$game\Source\Game\A.cpp") -eq 'fixed') -and (Test-Path "$work\args.txt") }) 'finds an update, adds it and compiles'
+Start-Sleep 5
+Ok (Test-Path "$scan\Game v2.zip") 'the zip keeps its name'
 Ok ((Get-Content "$game\Source\Game\A.cpp") -eq 'fixed' -and (Get-Content "$game\Saved\save.sav") -eq 'mine') 'new code is in and the save is untouched'
 # the Share game button runs the project's own batch file
 "@echo off`r`necho ran> `"%~dp0shared.txt`"" | Set-Content "$game\Share Game.bat"
