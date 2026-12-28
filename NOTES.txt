@@ -1,1 +1,1 @@
-Open second project: a second window for another project, such as a phone version beside the PC one.
+itch.io: give your project its page, and every version you post to players goes to itch.io too, with the browser version when the project has one.

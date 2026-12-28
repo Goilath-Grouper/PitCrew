@@ -71,6 +71,15 @@ POST TO PLAYERS
   Press Stop to break off. If the connection breaks, press Post to players again.
   Posting starts by itself when Share game finishes, so there's nothing to drag.
 
+ITCH.IO
+  Press itch.io... and paste the address of the game's page. From then on every
+  version you post to players goes to itch.io too. If the project has a Web folder
+  with an index.html, that goes up as the browser version. Send now sends the
+  finished game straight away. It uses itch.io's own upload tool, butler, which
+  Pit Crew downloads from itch.io. You sign in on itch.io in your browser.
+  On the page's Edit game screen, set the kind of project to HTML and tick "This
+  file will be played in the browser" for the web upload. That is needed once.
+
 THE LOG
   Everything Pit Crew does is written to "Give to Claude.txt" in your Documents
   folder. Press "Show log" to find it, and send it to Claude when something is

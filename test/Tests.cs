@@ -26,6 +26,19 @@ static class Tests {
     Ok(sent.Count==2&&sent[0]=="Bearer a2"&&sent[1]=="Bearer a2"&&leaked=="none","expired sign-in renewed, storage gets none of it");
     GitHub.SignOut(); Ok(!GitHub.SignedIn,"signs out"); l.Stop();
   }
+  // itch.io: a pretend butler that writes down what it was asked and answers the way the real one does
+  static void ItchTests(string t){
+    Ok(Itch.PageOf(" https://Half-Mile.itch.io/quarter-mile-ladder?x=1 ")=="half-mile/quarter-mile-ladder"&&Itch.PageOf("me/my-game")=="me/my-game"&&Itch.PageOf("https://itch.io/dashboard")==null&&Itch.PageOf("https://a.itch.io.evil.com/b")==null&&Itch.PageOf("a/b --hidden")==null&&Itch.PageOf("")==null,"itch.io address read");
+    Ok(Itch.Address("me/my-game")=="https://me.itch.io/my-game"&&Itch.WebOf(t)==null,"itch.io address made"); W(t+"/it/Web/index.html","x"); Ok(Itch.WebOf(t+"/it")!=null,"browser version found");
+    string b=t+"/it/butler"+(Sys.Windows?".cmd":""), said=t+"/it/said.txt"; Itch.Butler=b; Itch.Creds=t+"/it/creds"; Ok(!Itch.HasTool&&!Itch.SignedIn,"itch.io starts without tool or sign-in");
+    Action<string,int> be=(line,code)=>{ if(Sys.Windows) File.WriteAllText(b,"@echo off\r\necho %*>>\""+said+"\"\r\necho "+line+"\r\nexit /b "+code+"\r\n"); else { File.WriteAllText(b,"#!/bin/sh\necho \"$@\" >> '"+said+"'\necho '"+line+"'\nexit "+code+"\n"); System.Diagnostics.Process.Start("chmod","+x '"+b+"'").WaitForExit(); } };
+    be("{\"type\":\"progress\",\"progress\":0.5}",0); double most=0; var i=new Itch{Page="me/my-game",Version="2.0.0",Zip=t+"/it/My Game.zip",Web=t+"/it/Web"}; i.Progress=(w,x)=>most=Math.Max(most,x); i.Run();
+    var s=File.ReadAllLines(said); Ok(s.Length==2&&s[0].Contains("push --json --if-changed --userversion 2.0.0")&&s[0].Contains("My Game.zip")&&s[0].TrimEnd().EndsWith("me/my-game:windows")&&s[1].TrimEnd().EndsWith("me/my-game:web"),"both versions sent to itch.io"); Ok(most==0.5,"itch.io progress read");
+    be("{\"type\":\"error\",\"message\":\"itch.io API error (400): invalid game\"}",1); Ok(Throws(()=>i.Run()).Contains("has no page at https://me.itch.io/my-game"),"missing itch.io page explained");
+    be("{\"type\":\"error\",\"message\":\"invalid key\"}",1); Ok(Throws(()=>i.Run()).Contains("sign in again"),"old itch.io sign-in explained"); i.Stop=true; bool st=false; try{i.Run();}catch(OperationCanceledException){st=true;} Ok(st,"itch.io upload stops");
+    if(Sys.Windows&&Environment.GetEnvironmentVariable("CI")!=null){ Itch.Butler=t+"/it/real/butler.exe"; string e=null; try{Itch.Get();}catch(Exception x){e=x.Message;} Ok(e==null&&Itch.HasTool,"the real upload tool downloads "+e);
+      if(Itch.HasTool){ var r=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Itch.Butler,"push --help"){UseShellExecute=false,RedirectStandardError=true,RedirectStandardOutput=true}); string o=r.StandardError.ReadToEnd()+r.StandardOutput.ReadToEnd(); r.WaitForExit(); Ok(o.Contains("--json")&&o.Contains("--if-changed")&&o.Contains("--userversion"),"it knows the options Pit Crew uses"); } }
+  }
   // posting: a pretend GitHub that keeps releases, breaks the first upload and refuses when told to
   static void PostTests(string t){
     Sys.Home=t+"/ghp"; var probe=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0); probe.Start(); int port=((System.Net.IPEndPoint)probe.LocalEndpoint).Port; probe.Stop();
@@ -144,7 +157,7 @@ static class Tests {
     W(t+"/old/settings.txt","older"); Sys.Home=null; Sys.FindHome(t+"/exe",t+"/old"); Ok(R(t+"/exe/Data/settings.txt")=="s"&&File.Exists(t+"/old/settings.txt"),"existing Data never overwritten");
     W(t+"/block/Data","a file"); Sys.Home=null; Ok(!Sys.FindHome(t+"/block",t+"/old")&&Sys.Home==t+"/old","falls back when the folder can't be written");
     if(Sys.Windows){ string real=Path.GetFullPath(g+"/Game.uproject"); Ok(Sys.OnThisDrive("Q"+real.Substring(1),t)==real,"drive letter changed"); }
-    SignInTests(t); PostTests(t);
+    SignInTests(t); PostTests(t); ItchTests(t);
     Ok(Sound.Wave(523,659).Length==44+2*2*(22050*16/100),"sound is a whole wave file");
     Log.File=t+"/tail.txt"; Log.Write("Compile started"); Log.Write("Unreal says:\nnoise"); var tl=Log.Tail(5); Ok(tl.Contains("Compile started")&&!tl.Contains("noise"),"report gets the app's steps, not the noise");
     Log.File=t+"/Give to Claude.txt"; Log.Limit=2000; Log.Write("one\ntwo"); Ok(File.ReadAllText(Log.File).Contains("one\r\n    two"),"log written");

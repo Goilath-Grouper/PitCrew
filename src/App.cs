@@ -220,6 +220,7 @@ namespace PitCrew
                 Opt("Keep a log for Claude", "log", true, on => { if (!on) Log.Write("Log turned off"); Log.On = on; }) });
             var fold = new Btn("Folders to scan...", false, PickFolders); fold.Height = Ui.S(28); opts.Controls.Add(fold);
             var builds = new Btn("Build folders...", false, BuildFolders); builds.Height = Ui.S(28); opts.Controls.Add(builds);
+            var shop = new Btn("itch.io...", false, ItchPage); shop.Height = Ui.S(28); opts.Controls.Add(shop);
             var plugs = new Btn("Plugins...", false, PluginsWindow); plugs.Height = Ui.S(28); opts.Controls.Add(plugs);
             root.Controls.Add(top, 0, 0); root.Controls.Add(mid, 0, 1); root.Controls.Add(drop, 0, 2); root.Controls.Add(tabs, 0, 3); root.Controls.Add(box, 0, 4); root.Controls.Add(opts, 0, 5);
             var foot = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, WrapContents = false };
@@ -233,7 +234,7 @@ namespace PitCrew
             Action label = () => sign.Text = GitHub.SignedIn || GitHub.CanPost ? "Sign out of GitHub" : "Sign in to GitHub"; label();
             sign.LinkClicked += (s, e) =>
             {
-                if (poster != null) return;
+                if (poster != null || itch != null) return;
                 if (GitHub.SignedIn || GitHub.CanPost) { if (Ask("Sign out of GitHub on this PC?")) { GitHub.SignOut(); GitHub.SignOut(GitHub.Post_); Log.Write("Signed out of GitHub"); } label(); }
                 else { bool done = SignIn(); Log.Write(done ? "Signed in to GitHub" : "GitHub sign-in closed without signing in"); label(); if (done) CheckUpdate(true); }
             };
@@ -298,7 +299,7 @@ namespace PitCrew
 
         void Buttons()
         {
-            bool ready = p != null && !busy && !gone && sharing == null, building = builder != null || poster != null;
+            bool ready = p != null && !busy && !gone && sharing == null, building = builder != null || poster != null || itch != null;
             compile.Text = building ? "Stop" : "Compile now"; compile.Enabled = building || ready; choose.Enabled = !busy && !building && sharing == null; browse.Enabled = paste.Enabled = choose.Enabled && !gone;
             share.Visible = p != null && File.Exists(ShareBat); share.Enabled = ready && !building; post.Visible = p != null && !send.Visible && Poster.RepoOf(p.Dir) != null && File.Exists(Poster.InfoOf(p.Dir)); post.Enabled = ready && !building; open.Enabled = ready && !building; send.Visible = copy.Visible = last != null && !last.Ok && !last.Stopped && !building;
             play.Visible = p != null && File.Exists(PlayBat) && !send.Visible; if (send.Visible) post.Visible = false; play.Enabled = ready && !building; history.Visible = p != null; history.Enabled = ready && !building; undo.Visible = p != null && Intake.LastBackup(p) != null; undo.Enabled = ready && !building; bar.Visible = building; compile.Main = !send.Visible; compile.Invalidate(); where.Visible = p != null && set["chat|" + p.File] != "";
@@ -478,6 +479,7 @@ namespace PitCrew
         void CompileOrStop()
         {
             if (poster != null) { poster.Stop = true; compile.Enabled = false; Log.Write("Stop posting"); return; }
+            if (itch != null) { itch.Stop = true; compile.Enabled = false; Log.Write("Stop sending to itch.io"); return; }
             if (builder != null) { var b = builder; compile.Enabled = false; ThreadPool.QueueUserWorkItem(_ => b.Stop()); return; }
             if (p == null || busy || sharing != null || Missing() || !NeedEngine()) return;
             if (Engine.IsRunning()) { if (!CloseUnreal("Unreal has to be closed while your game compiles.")) return; forced = true; Say(Light.Staged, "Waiting for Unreal to close", "If Unreal asks, save your work there."); return; }
@@ -670,9 +672,10 @@ namespace PitCrew
             Poster q; try { q = Poster.Read(p.Dir, p.Name); } catch (Exception x) { Warn(x.Message); return; }
             if (!GitHub.CanPost) { bool ok = SignIn(q.Repo); Log.Write(ok ? "Signed in for posting" : "Posting sign-in closed without signing in"); relabel(); if (!ok) return; }
             string made = File.GetLastWriteTime(q.Info).ToString("MMM d, h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
-            if (!Ask("Post version " + q.Version + " to players now?\n\nMade " + made + ", " + (q.Size / 1048576) + " MB\nPage: github.com/" + q.Repo + "\n\nWhat's new: " + (q.Notes == "" ? "(nothing written)" : q.Notes) + "\n\nAnyone can download it, and players' games will offer it as an update.")) return;
+            if (!Ask("Post version " + q.Version + " to players now?\n\nMade " + made + ", " + (q.Size / 1048576) + " MB\nPage: github.com/" + q.Repo + "\n\nWhat's new: " + (q.Notes == "" ? "(nothing written)" : q.Notes) + (set["itch|" + p.File] == "" ? "" : "\n\nAfterwards it also goes to " + Itch.Address(set["itch|" + p.File])) + "\n\nAnyone can download it, and players' games will offer it as an update.")) return;
             // the box waits for an answer, and things may have moved on meanwhile
             if (busy || builder != null || sharing != null || poster != null) return;
+            string itchPage = set["itch|" + p.File], dir = p.Dir;
             poster = q; busy = true; upPart = 0; bar.Value = 0; upText = "Getting ready"; started = DateTime.Now; string name = p.Name;
             q.Progress = (what, part) => { upText = what; upPart = part; };
             Log.Write("Posting " + q.Title + " to " + q.Repo); Say(Light.Busy, "Posting " + q.Version, "Getting ready"); Buttons();
@@ -686,7 +689,79 @@ namespace PitCrew
                     t.Stop(); t.Dispose(); poster = null; busy = false; held = "*"; tree.Part = -1; bar.Value = 0; relabel(); Buttons(); if (exiting) return;
                     if (stopped) Say(Light.Staged, "Posting stopped", "Nothing changed for players.");
                     else if (err != null) { Say(Light.Red, "Not posted", err); if (set.Flag("sound", true)) Sound.Play(false); Notify(name + " wasn't posted", err, ToolTipIcon.Error); }
-                    else { Say(Light.Green, "Version " + q.Version + " is posted", "Players' games will offer it by themselves. It took " + Since(DateTime.Now - started) + "."); if (set.Flag("sound", true)) Sound.Play(true); Notify(name + " " + q.Version + " is posted", "Players' games will offer it by themselves.", ToolTipIcon.Info); }
+                    else { Say(Light.Green, "Version " + q.Version + " is posted", "Players' games will offer it by themselves. It took " + Since(DateTime.Now - started) + "."); if (set.Flag("sound", true)) Sound.Play(true); Notify(name + " " + q.Version + " is posted", "Players' games will offer it by themselves.", ToolTipIcon.Info); if (itchPage != "") SendToItch(new Itch { Page = itchPage, Version = q.Version, Zip = q.Zip, Web = Itch.WebOf(dir) }); }
+                });
+            }) { IsBackground = true }.Start();
+        }
+
+        // ---- to itch.io
+
+        Itch itch;
+
+        /// <summary>Which itch.io page the project goes to. From then on every posted version goes there too.</summary>
+        void ItchPage()
+        {
+            if (p == null) { Warn("Choose your project first."); return; }
+            var q = p; string key = "itch|" + q.File; bool now = false;
+            using (var w = new Form { Text = "itch.io for " + q.Name, BackColor = Ui.Back, ForeColor = Ui.Text, Font = Font, AutoScaleMode = AutoScaleMode.None, ClientSize = new Size(Ui.S(600), Ui.S(270)), StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.FixedDialog })
+            {
+                var t = Table(110, 24, 40, 0, 40); t.Padding = new Padding(Ui.S(20), Ui.S(12), Ui.S(20), Ui.S(14));
+                var why = Style(new Label(), 10, Ui.Dim, false); why.AutoEllipsis = false; why.TextAlign = ContentAlignment.TopLeft;
+                why.Text = "Make the game's page on itch.io first, then paste its address here. After that, every version you post to players goes to itch.io as well" + (Itch.WebOf(q.Dir) != null ? ", together with the browser version" : "") + ".\n\nThe first time, Pit Crew downloads itch.io's own upload tool and opens itch.io in your browser to sign in.";
+                var h = Style(new Label(), 10, Ui.Text, true); h.Text = "Page address";
+                var link = new TextBox { Dock = DockStyle.Top, BackColor = Ui.Panel, ForeColor = Ui.Text, BorderStyle = BorderStyle.FixedSingle, Font = Ui.F(10), Text = set[key] == "" ? "" : Itch.Address(set[key]) };
+                Func<bool> keep = () =>
+                {
+                    if (link.Text.Trim() == "") { set[key] = ""; return true; }
+                    string page = Itch.PageOf(link.Text);
+                    if (page == null) { MessageBox.Show(w, "That isn't the address of a game's page. It should look like this:\n\nhttps://yourname.itch.io/your-game", "Pit Crew", MessageBoxButtons.OK, MessageBoxIcon.Warning); return false; }
+                    set[key] = page; return true;
+                };
+                var ok = new Btn("Save", true, () => { if (keep()) w.DialogResult = DialogResult.OK; });
+                var go = new Btn("Send now", false, () => { if (link.Text.Trim() != "" && keep()) { now = true; w.DialogResult = DialogResult.OK; } });
+                var no = new Btn("Cancel", false, () => w.DialogResult = DialogResult.Cancel);
+                t.Controls.Add(why, 0, 0); t.Controls.Add(h, 0, 1); t.Controls.Add(link, 0, 2); t.Controls.Add(Flow(ok, go, no), 0, 4); w.Controls.Add(t); w.CancelButton = no;
+                if (w.ShowDialog(this) != DialogResult.OK) return;
+            }
+            Log.Write(set[key] == "" ? "itch.io turned off" : "itch.io page: " + set[key]);
+            if (!now) return;
+            Poster made = null; string whyNot = ""; try { made = Poster.Read(q.Dir, q.Name); } catch (Exception x) { whyNot = x.Message; }
+            string web = Itch.WebOf(q.Dir), v = made != null ? made.Version : VersionOf(q.Dir);
+            if (made == null && (web == null || v == null)) { Warn(whyNot); return; }
+            if (!Ask("Send version " + v + " to itch.io now?\n\n" + (made != null ? "The PC game, " + (made.Size / 1048576) + " MB\n" : "") + (web != null ? "The browser version\n" : "") + "Page: " + Itch.Address(set[key]) + "\n\nIf that page is public, anyone can get it.")) return;
+            SendToItch(new Itch { Page = set[key], Version = v, Zip = made == null ? null : made.Zip, Web = web });
+        }
+
+        static string VersionOf(string dir) { try { string v = File.ReadAllText(Path.Combine(dir, "Version.txt")).Trim(); return System.Text.RegularExpressions.Regex.IsMatch(v, @"^\d{1,5}\.\d{1,5}\.\d{1,5}$") ? v : null; } catch (IOException) { return null; } }
+
+        void SendToItch(Itch q)
+        {
+            if (p == null || busy || builder != null || sharing != null || poster != null || itch != null) return;
+            itch = q; busy = true; upPart = 0; bar.Value = 0; upText = "Getting ready"; started = DateTime.Now; string name = p.Name;
+            q.Progress = (what, part) => { upText = what; upPart = part; };
+            Log.Write("Sending " + q.Version + " to itch.io page " + q.Page); Say(Light.Busy, "Sending to itch.io", "Getting ready"); Buttons();
+            var t = new System.Windows.Forms.Timer { Interval = 500 }; t.Tick += (s, e) => { if (itch == null) return; bar.Value = tree.Part = upPart; info.Text = upText + (upPart > 0 && upPart < 1 ? ", " + (int)(upPart * 100) + "%" : "") + "."; }; t.Start();
+            new Thread(() =>
+            {
+                string err = null; bool stopped = false;
+                try
+                {
+                    if (!Itch.HasTool) { upText = "Downloading itch.io's upload tool"; Itch.Get(); }
+                    if (!Itch.SignedIn)
+                    {
+                        upText = "Sign in to itch.io in your browser. Waiting for you";
+                        using (var g = Itch.SignIn()) { while (!g.WaitForExit(300)) if (q.Stop) { try { g.Kill(); } catch (InvalidOperationException) { } throw new OperationCanceledException(); } }
+                        if (!Itch.SignedIn) throw new Oops("The itch.io sign-in wasn't finished. Press itch.io, Send now to try again.");
+                    }
+                    q.Run();
+                }
+                catch (OperationCanceledException) { stopped = true; } catch (Oops x) { err = x.Message; } catch (Exception x) { err = "Sending to itch.io didn't work. " + x.Message; Log.Write("itch.io: " + x); }
+                Post(() =>
+                {
+                    t.Stop(); t.Dispose(); itch = null; busy = false; held = "*"; tree.Part = -1; bar.Value = 0; Buttons(); if (exiting) return;
+                    if (stopped) Say(Light.Staged, "itch.io upload stopped", "Press itch.io, Send now to start again.");
+                    else if (err != null) { Say(Light.Red, "Not on itch.io yet", err); if (set.Flag("sound", true)) Sound.Play(false); Notify(name + " didn't go to itch.io", err, ToolTipIcon.Error); }
+                    else { Say(Light.Green, q.Version + " is on itch.io", "itch.io needs a minute to get it ready. It took " + Since(DateTime.Now - started) + "."); if (set.Flag("sound", true)) Sound.Play(true); Notify(name + " " + q.Version + " is on itch.io", Itch.Address(q.Page), ToolTipIcon.Info); }
                 });
             }) { IsBackground = true }.Start();
         }
@@ -1104,6 +1179,11 @@ namespace PitCrew
             {
                 if (e.CloseReason == CloseReason.UserClosing && !Ask("Your game is still being posted. Stop and exit? Players won't see anything of it.")) { exiting = false; e.Cancel = true; return; }
                 exiting = true; if (poster != null) poster.Stop = true;
+            }
+            if (itch != null)
+            {
+                if (e.CloseReason == CloseReason.UserClosing && !Ask("Your game is still being sent to itch.io. Stop and exit?")) { exiting = false; e.Cancel = true; return; }
+                exiting = true; if (itch != null) itch.Stop = true;
             }
             if (builder != null)
             {
