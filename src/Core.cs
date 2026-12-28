@@ -743,19 +743,5 @@ namespace PitCrew
             lastLook = look; return best;
         }
 
-        /// <summary>"Game v2.zip" becomes "Game v2 compiled.zip". Returns the new path, or null if it was left alone.</summary>
-        public static string Mark(string path, Project p, IEnumerable<string> folders)
-        {
-            bool dir = Directory.Exists(path), zip = !dir && Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase);
-            if (!dir && !File.Exists(path)) return null;
-            string parent = Path.GetDirectoryName(path.TrimEnd('\\', '/')), ext = dir ? "" : Path.GetExtension(path), stem = dir ? Path.GetFileName(path.TrimEnd('\\', '/')) : Path.GetFileNameWithoutExtension(path);
-            if (Marked.IsMatch(stem) || Inside(p.Dir, path) || Inside(path, p.Dir)) return null;
-            // folders and code files dropped from elsewhere may still be in use there under their own names
-            if (!zip && !folders.Any(f => Path.GetFullPath(f).TrimEnd('\\', '/').Equals(Path.GetFullPath(parent).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))) return null;
-            string to = Path.Combine(parent, stem + " compiled" + ext);
-            for (int n = 2; File.Exists(to) || Directory.Exists(to); n++) to = Path.Combine(parent, stem + " compiled " + n + ext);
-            if (dir) Directory.Move(path, to); else File.Move(path, to);
-            return to;
-        }
     }
 }

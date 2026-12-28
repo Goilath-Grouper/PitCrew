@@ -25,11 +25,6 @@ IF IT DOESN'T COMPILE
   Pit Crew copies the errors and opens that chat: press Ctrl+V, then Enter.
   The errors include a few lines of your code around each problem. Nothing is sent until you press Enter.
 
-THE "COMPILED" NAME
-  After it compiles, the zip gets " compiled" on the end of its name.
-  Folders and code files are renamed only when they are directly inside a scanned folder.
-  The project you have open is never renamed.
-
 GOOD TO KNOW
   - Unreal has to be closed while it compiles. Pit Crew waits for that.
   - Closing the window keeps it running by the clock. Right-click its icon to exit.

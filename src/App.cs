@@ -212,7 +212,6 @@ namespace PitCrew
             opts.Controls.AddRange(new Control[] {
                 Opt("Compile when files change", "auto", true, null), Opt("Scan my folders for updates", "scan", true, on => { if (!on) { found = null; ShowDrop(); } }),
                 Opt("Add what it finds without asking", "addAuto", false, on => { if (on && !Ask("Updates for your project that show up in your scanned folders will be copied in and compiled without asking.\n\nCompiling runs code from those files, so only scan folders where you know what gets saved. The old files are still backed up each time.")) throw new OperationCanceledException(); }),
-                Opt("Add \"compiled\" to the name when done", "mark", true, null),
                 Opt("Open Unreal when done", "openAfter", false, null), Opt("Also check Blueprints", "blueprints", false, null),
                 Opt("Start with Windows", "startup", false, StartWithWindows), Opt("Add to right-click \"Send to\"", "sendto", false, SendTo),
                 Opt("Play a sound when done", "sound", true, on => { if (on) Sound.Play(true); }),
@@ -428,16 +427,6 @@ namespace PitCrew
             }
         }
 
-        /// <summary>Once the project is compiled, whatever was added gets "compiled" on the end of its name.</summary>
-        void MarkDone()
-        {
-            string key = "mark|" + p.File, v = set[key]; if (v == "") return;
-            set[key] = ""; if (!set.Flag("mark", true)) return;
-            var bad = new List<string>();
-            foreach (var f in v.Split('|')) try { string to = Intake.Mark(f, p, Folders); if (to != null) lock (ignored) ignored.Add(to); } catch (Exception) { bad.Add(Path.GetFileName(f)); }
-            if (bad.Count > 0) tray.ShowBalloonTip(6000, "Couldn't rename " + bad[0], "It's open in another program. Your game compiled fine.", ToolTipIcon.Warning);
-        }
-
         void Looked(string f, Intake.Find d, bool unreal, string err)
         {
             if (err != null) { Say(Light.Red, "Can't read the project", err); fp = null; return; }
@@ -455,9 +444,9 @@ namespace PitCrew
             if (f != fp) { fp = f; changed = DateTime.UtcNow; }
             bool dirty = f != set["built|" + p.File];
             if (held == "*") held = f;
-            if (!dirty && !forced && held == f) { MarkDone(); return; }
+            if (!dirty && !forced && held == f) { return; }
             held = null;
-            if (!dirty && !forced) { MarkDone(); if (last == null || last.Ok) Say(Light.Green, "Ready to run", last == null ? "Everything is compiled. Pit Crew is watching for changes." : (last.UpToDate ? "Unreal says everything was already up to date." : "Compiled in " + Since(last.Took) + ".") + " Watching for changes."); else Failed(); return; }
+            if (!dirty && !forced) { if (last == null || last.Ok) Say(Light.Green, "Ready to run", last == null ? "Everything is compiled. Pit Crew is watching for changes." : (last.UpToDate ? "Unreal says everything was already up to date." : "Compiled in " + Since(last.Took) + ".") + " Watching for changes."); else Failed(); return; }
             bool auto = set.Flag("auto", true) && f != failedFp;
             if (!forced && !auto) { if (f == failedFp && last == null) return; if (f == failedFp) Failed(); else Say(Light.Staged, "Changes not compiled yet", "Automatic compiling is off. Press Compile now when you're ready."); return; }
             if (unreal) { Say(Light.Staged, "Waiting for Unreal to close", "Your files changed. Compiling starts by itself as soon as Unreal is closed."); return; }
@@ -710,7 +699,7 @@ namespace PitCrew
             if (plan.SwitchTo != null)
             {
                 Finish(plan); UseProject(plan.SwitchTo);
-                if (plan.Unpacked && p != null && p.File == Path.GetFullPath(plan.SwitchTo)) { lock (ignored) ignored.Add(paths[0]); set["mark|" + p.File] = paths[0]; forced = true; }
+                if (plan.Unpacked && p != null && p.File == Path.GetFullPath(plan.SwitchTo)) { Seen(paths, p); forced = true; }
                 return;
             }
             int rep = plan.Copies.Count(c => c.Replaces), add = plan.Copies.Count - rep, gone = plan.Removes.Count; var parts = new List<string>();
@@ -751,9 +740,6 @@ namespace PitCrew
         {
             lock (ignored) foreach (var f in paths) ignored.Add(f);
             foreach (var f in Folders) set["since|" + f] = DateTime.UtcNow.Ticks.ToString();
-            // a whole new version takes over from an earlier one that never compiled; single files add to it
-            string key = "mark|" + q.File, was = set[key]; bool whole = paths.Any(f => Directory.Exists(f) || f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
-            set[key] = string.Join("|", (whole ? new string[0] : was.Split('|')).Concat(paths).Where(f => f != "").Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
             found = null; ShowDrop();
         }
 
@@ -772,7 +758,7 @@ namespace PitCrew
             var list = p == null ? new string[0] : Intake.Backups(p).Take(count).ToArray(); if (list.Length == 0 || busy || builder != null || sharing != null) return;
             if (Engine.IsRunning()) { Warn("Close Unreal first, then undo."); return; }
             if (!Ask("Put back the files from before " + (list.Length == 1 ? "the last update?" : "the last " + list.Length + " updates?") + "\n\nAny changes made to those same files since then are lost.")) return;
-            busy = true; Buttons(); var q = p; set["mark|" + q.File] = ""; Log.Write("Undoing " + list.Length + " update(s)");
+            busy = true; Buttons(); var q = p; Log.Write("Undoing " + list.Length + " update(s)");
             ThreadPool.QueueUserWorkItem(_ => { string err = null; try { foreach (var b in list) Intake.Restore(b, q); } catch (Exception x) { err = x.Message; } Post(() => { Finish(null); if (err != null) Warn("Not every file could be put back. The backup is still there, so you can try again.\n\n" + err); }); });
         }
 
