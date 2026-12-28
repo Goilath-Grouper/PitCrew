@@ -74,7 +74,8 @@ Ok ([Click]::Button($p.MainWindowHandle, 'Post to players')) 'post: button is th
 $script:sign = [IntPtr]::Zero
 Ok (Until 20 { $script:sign = [Top]::FindWindow([NullString]::Value, 'Sign in to post games'); $script:sign -ne [IntPtr]::Zero }) 'post: asks to sign in first'
 Ok ([Click]::Button($script:sign, 'Cancel')) 'post: sign-in can be cancelled'
-Ok (Until 10 { [Top]::FindWindow([NullString]::Value, 'Sign in to post games') -eq [IntPtr]::Zero }) 'post: sign-in closes'
+# a click sent before the box has focus is dropped by Windows, so press again until it goes
+Ok (Until 10 { $h = [Top]::FindWindow([NullString]::Value, 'Sign in to post games'); if ($h -ne [IntPtr]::Zero) { [void][Click]::Button($h, 'Cancel') }; $h -eq [IntPtr]::Zero }) 'post: sign-in closes'
 # Share game that packs a game goes on to posting without being asked to
 "@echo off`r`ncd /d `"%~dp0Saved\Share`"`r`ncopy /b latest.json+,, >nul" | Set-Content "$game\Share Game.bat"
 Start-Sleep 3
