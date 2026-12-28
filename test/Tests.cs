@@ -82,6 +82,8 @@ static class Tests {
     Ok(Intake.Make(new[]{t+"/other/X"},p).SwitchTo!=null&&Intake.Make(new[]{n},p).AskSwitch!=null,"folders: switch or ask");
     W(t+"/pl/Cool/Cool.uplugin","{}"); plan=Intake.Make(new[]{t+"/pl/Cool"},p); Ok(plan.Copies[0].To.Replace('\\','/').EndsWith("Plugins/Cool/Cool.uplugin"),"plugin folder");
     // sending errors to Claude
+    Ok(Builder.IsClaudeWindow("claude","Claude")&&Builder.IsClaudeWindow("chrome","Drag game - Claude - Google Chrome")&&Builder.IsClaudeWindow("msedge","Claude and 3 more pages - Personal - Microsoft Edge")&&Builder.IsClaudeWindow("firefox","Claude \u2014 Mozilla Firefox"),"Claude windows");
+    Ok(!Builder.IsClaudeWindow("notepad","Give to Claude.txt - Notepad")&&!Builder.IsClaudeWindow("PitCrew","Send errors to Claude")&&!Builder.IsClaudeWindow("chrome","Give to Claude.txt - Google Chrome")&&!Builder.IsClaudeWindow("chrome","Claude Monet - Wikipedia - Google Chrome"),"other windows are left alone");
     W(g+"/Source/Game/A.cpp","one\ntwo\nbad line\nfour\nfive\nsix"); var res=new Result(); res.Problems.Add(new Problem{File=Path.GetFullPath(g+"/Source/Game/A.cpp"),Line=3,Code="C2065",Text="oops"});
     string rep=Builder.Report(p,"5.8.0",res); Ok(rep.Contains("> 3: bad line")&&rep.Contains("  1: one")&&!rep.Contains("6: six")&&!rep.Contains(p.Dir)&&rep.Contains("C2065: oops"),"report shows the code, not your folders");
     string id="0a1b2c3d-1111-2222-3333-444455556666"; Ok(Builder.ChatId(" https://claude.ai/chat/"+id+"?x=1 ")==id&&Builder.ChatId("https://claude.ai.evil.com/chat/"+id)==null&&Builder.ChatId("https://evil.com/?claude.ai/chat/"+id)==null&&Builder.ChatId("https://claude.ai/new")==null,"chat links checked");

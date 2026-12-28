@@ -381,6 +381,13 @@ namespace PitCrew
             return m.Success ? m.Groups[1].Value.ToLowerInvariant() : null;
         }
 
+        /// <summary>The Claude desktop app, or a browser showing a claude.ai tab. Other windows that merely mention Claude don't count.</summary>
+        public static bool IsClaudeWindow(string app, string title)
+        {
+            if (string.Equals(app, "claude", StringComparison.OrdinalIgnoreCase)) return true;
+            return Regex.IsMatch(app ?? "", "^(chrome|msedge|firefox|brave|opera|vivaldi)$", RegexOptions.IgnoreCase) && Regex.IsMatch(title ?? "", "(^| - )Claude($| [-\u2013\u2014] | and [0-9]+ more page)");
+        }
+
         /// <summary>Links can open a chat but only a new one can be filled in. Windows drops web links much over 2000 characters, so long reports are pasted.</summary>
         public static string ClaudeLink(string chat, string report, bool app, out bool filled)
         {

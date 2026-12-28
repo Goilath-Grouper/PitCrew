@@ -1,1 +1,1 @@
-After Share game finishes, Pit Crew now goes straight on to posting it to your players' page. It still asks once before anything goes public.
+Send to Claude now pastes the errors into your chat and sends them by itself. You can switch that off at the bottom of the window.

@@ -22,8 +22,9 @@ WHAT A PROJECT ZIP DOES
 
 IF IT DOESN'T COMPILE
   Press Send to Claude. The first time, paste the link to your project's Claude chat.
-  Pit Crew copies the errors and opens that chat: press Ctrl+V, then Enter.
-  The errors include a few lines of your code around each problem. Nothing is sent until you press Enter.
+  Pit Crew opens that chat, pastes the errors and presses Enter for you. Leave Claude in front for a few seconds.
+  The errors include a few lines of your code around each problem, and the end of the log.
+  To check them before they go, untick "Paste and send to Claude by itself", then press Ctrl+V and Enter.
 
 GOOD TO KNOW
   - Unreal has to be closed while it compiles. Pit Crew waits for that.

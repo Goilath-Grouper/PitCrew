@@ -101,6 +101,19 @@ Ok (!(Test-Path "$port\Data\crash.txt")) 'no crashes'
 Shut $p
 Ok (!(Test-Path $key) -and !(Test-Path "$env:LOCALAPPDATA\PitCrew")) 'portable: nothing left in Windows after running'
 
+# paste and send, for real, into a browser page that stands in for Claude
+'<title>Chat - Claude</title><textarea autofocus onkeydown="if(event.key==''Enter''){event.preventDefault();document.title=''GOT ''+this.value+'' - Claude''}" style="width:600px;height:300px"></textarea>' | Set-Content "$work\chat.html"
+$asm = [Reflection.Assembly]::LoadFrom("$PWD\out\PitCrew.exe"); Add-Type -AssemblyName System.Windows.Forms
+$edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+Start-Process $edge "--user-data-dir=`"$work\edge`" --no-first-run --no-default-browser-check --new-window `"$(([Uri]"$work\chat.html").AbsoluteUri)`""
+$script:sent = $null
+$asm.GetType('PitCrew.Paster').GetMethod('Send').Invoke($null, @('report-from-pitcrew', $true, [Action[bool]] { param($ok) $script:sent = $ok }))
+for ($i = 0; $i -lt 800 -and $null -eq $script:sent; $i++) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
+Start-Sleep 1
+Ok ($script:sent -eq $true) 'send: pressed Enter'
+Ok ([bool](Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'GOT report-from-pitcrew*' })) 'send: the page got the text and Enter'
+Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+
 Ok ((Setup '/S') -eq 0) 'install: setup finishes'
 Ok ((Test-Path "$dir\PitCrew.exe") -and (Test-Path $menu) -and (Test-Path $desk)) 'install: app and shortcuts are there'
 Ok ((Get-ItemProperty $key).DisplayVersion -eq $ver -and (Get-ItemProperty $key).InstallLocation -eq $dir) 'install: listed in Windows'

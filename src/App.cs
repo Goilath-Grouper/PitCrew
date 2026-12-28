@@ -215,6 +215,7 @@ namespace PitCrew
                 Opt("Open Unreal when done", "openAfter", false, null), Opt("Also check Blueprints", "blueprints", false, null),
                 Opt("Start with Windows", "startup", false, StartWithWindows), Opt("Add to right-click \"Send to\"", "sendto", false, SendTo),
                 Opt("Play a sound when done", "sound", true, on => { if (on) Sound.Play(true); }),
+                Opt("Paste and send to Claude by itself", "autoSend", true, null),
                 Opt("Keep a log for Claude", "log", true, on => { if (!on) Log.Write("Log turned off"); Log.On = on; }) });
             var fold = new Btn("Folders to scan...", false, PickFolders); fold.Height = Ui.S(28); opts.Controls.Add(fold);
             root.Controls.Add(top, 0, 0); root.Controls.Add(mid, 0, 1); root.Controls.Add(drop, 0, 2); root.Controls.Add(tabs, 0, 3); root.Controls.Add(box, 0, 4); root.Controls.Add(opts, 0, 5);
@@ -617,9 +618,22 @@ namespace PitCrew
         {
             if (last == null || last.Ok || set["chat|" + p.File] == "" && !PickChat()) return;
             if (!CopyErrors()) return;                  // always on the clipboard too, in case the page opens empty
-            bool filled; string link = Builder.ClaudeLink(set["chat|" + p.File], FullReport(), set.Flag("claudeApp", false) && HasClaudeApp(), out filled);
+            string report = FullReport();
+            bool filled; string link = Builder.ClaudeLink(set["chat|" + p.File], report, set.Flag("claudeApp", false) && HasClaudeApp(), out filled);
             try { Process.Start(new ProcessStartInfo(link) { UseShellExecute = true }); }
             catch (Exception x) { Warn("Claude couldn't be opened.\n\n" + x.Message + "\n\nThe errors are copied, so you can paste them into Claude yourself."); return; }
+            if (set.Flag("autoSend", true))
+            {
+                string wait = "Leave Claude in front for a few seconds. Pit Crew " + (filled ? "presses Enter" : "pastes the errors and presses Enter") + ".";
+                info.Text = "Claude is opening. " + wait; sentAt = DateTime.UtcNow; tray.ShowBalloonTip(5000, "Sending to Claude", wait, ToolTipIcon.Info);
+                Paster.Send(report, !filled, ok =>
+                {
+                    Log.Write(ok ? "Pressed Enter in Claude" : "Didn't send to Claude by itself");
+                    string after = ok ? "Sent to Claude." : "Not sent: Claude wasn't in front. The errors are copied, so click the message box, press Ctrl+V, then Enter.";
+                    info.Text = after; if (!ok) tray.ShowBalloonTip(8000, "Not sent", after, ToolTipIcon.Warning);
+                });
+                return;
+            }
             string how = filled ? "The errors are filled in. Press Enter to send them. If the box is empty, press Ctrl+V first." : "Click the message box, press Ctrl+V, then Enter.";
             info.Text = "Claude is opening. " + how; sentAt = DateTime.UtcNow; tray.ShowBalloonTip(8000, "Sending to Claude", how, ToolTipIcon.Info);
         }
