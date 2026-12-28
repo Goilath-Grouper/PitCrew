@@ -1,1 +1,1 @@
-New Post to players button: after Share game, it puts the finished game on your players' GitHub page for you. It asks first, and needs its own GitHub sign-in once.
+After Share game finishes, Pit Crew now goes straight on to posting it to your players' page. It still asks once before anything goes public.

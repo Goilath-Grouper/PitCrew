@@ -75,6 +75,14 @@ $script:sign = [IntPtr]::Zero
 Ok (Until 20 { $script:sign = [Top]::FindWindow([NullString]::Value, 'Sign in to post games'); $script:sign -ne [IntPtr]::Zero }) 'post: asks to sign in first'
 Ok ([Click]::Button($script:sign, 'Cancel')) 'post: sign-in can be cancelled'
 Ok (Until 10 { [Top]::FindWindow([NullString]::Value, 'Sign in to post games') -eq [IntPtr]::Zero }) 'post: sign-in closes'
+# Share game that packs a game goes on to posting without being asked to
+"@echo off`r`ncd /d `"%~dp0Saved\Share`"`r`ncopy /b latest.json+,, >nul" | Set-Content "$game\Share Game.bat"
+Start-Sleep 3
+$p.Refresh()
+Ok ([Click]::Button($p.MainWindowHandle, 'Share game')) 'auto post: share pressed'
+Ok (Until 30 { $script:sign = [Top]::FindWindow([NullString]::Value, 'Sign in to post games'); $script:sign -ne [IntPtr]::Zero }) 'auto post: posting starts by itself'
+Ok ([Click]::Button($script:sign, 'Cancel')) 'auto post: can still be cancelled'
+Start-Sleep 2
 # delete the project while the app is open: it must wait quietly, not stack error boxes
 Add-Type 'using System;using System.Text;using System.Runtime.InteropServices;public class Wins{delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool EnumWindows(P p,IntPtr l);[DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);[DllImport("user32.dll")]static extern int GetWindowThreadProcessId(IntPtr h,out int id);[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr h,StringBuilder s,int n);public static int Boxes(int pid){int c=0;EnumWindows((h,l)=>{int id;GetWindowThreadProcessId(h,out id);var s=new StringBuilder(64);GetClassName(h,s,64);if(id==pid&&IsWindowVisible(h)&&s.ToString()=="#32770")c++;return true;},IntPtr.Zero);return c;}}'
 Start-Sleep 3

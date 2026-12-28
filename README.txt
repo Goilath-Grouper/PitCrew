@@ -49,7 +49,7 @@ POST TO PLAYERS
   project has a page in Updater\Share\repo.txt and a finished game in Saved\Share.
   The first time it asks for a sign-in of its own, which can post to that one page only.
   Press Stop to break off. If the connection breaks, press Post to players again.
-  In the Share Game window, answer N when it asks to open the posting page.
+  Posting starts by itself when Share game finishes, so there's nothing to drag.
 
 THE LOG
   Everything Pit Crew does is written to "Give to Claude.txt" in your Documents

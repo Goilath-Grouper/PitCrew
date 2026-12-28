@@ -527,11 +527,15 @@ namespace PitCrew
         {
             if (p == null || busy || builder != null || sharing != null || Missing() || !File.Exists(bat)) return;
             string name = Path.GetFileNameWithoutExtension(bat); bool share = bat == ShareBat;
-            try { sharedFrom = DateTime.UtcNow; sharing = Process.Start(new ProcessStartInfo(bat) { UseShellExecute = true, WorkingDirectory = p.Dir }); }
+            var start = new ProcessStartInfo(bat) { UseShellExecute = true, WorkingDirectory = p.Dir };
+            // Pit Crew does the posting, so skip the script's own "open the page" questions; its window then stays only if something failed
+            if (share && Poster.RepoOf(p.Dir) != null && SkipsQuestions(p.Dir))
+                start = new ProcessStartInfo(Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe", "/c call \"" + Path.GetFileName(bat) + "\" -NoAsk || pause") { UseShellExecute = true, WorkingDirectory = p.Dir };
+            try { sharedFrom = DateTime.UtcNow; sharing = Process.Start(start); }
             catch (Exception x) { Warn(name + ".bat didn't start.\n\n" + x.Message); return; }
             if (sharing == null) return;
             sharingGame = share; Log.Write("Started " + bat);
-            Say(Light.Staged, share ? "Sharing your game" : "Starting your game", "Answer any questions in the " + name + " window. Compiling waits until it closes." + (share && Poster.RepoOf(p.Dir) != null ? " When it asks to open the posting page, answer N: Pit Crew can post it for you." : "")); Buttons();
+            Say(Light.Staged, share ? "Sharing your game" : "Starting your game", "Answer any questions in the " + name + " window. Compiling waits until it closes." + (share && Poster.RepoOf(p.Dir) != null ? " Posting starts by itself afterwards." : "")); Buttons();
         }
 
         void Shared()
@@ -545,10 +549,13 @@ namespace PitCrew
             var said = new FileInfo(Path.Combine(p.Dir, "Saved", "Share", "build.log"));
             if (!packed && said.Exists && said.LastWriteTimeUtc >= sharedFrom) try { var l = File.ReadAllLines(said.FullName); Log.Write("End of Saved\\Share\\build.log:\n" + string.Join("\n", l.Skip(Math.Max(0, l.Length - 60)).ToArray())); } catch (IOException) { }
             last = null; held = packed ? "*" : null; errors.Items.Clear(); Tab(showLog); Buttons();
-            string next = Poster.RepoOf(p.Dir) != null ? "Try it with Play game or from Saved\\Share\\Build, then press Post to players." : "The files to post are in Saved\\Share.";
+            string next = Poster.RepoOf(p.Dir) != null ? "If you don't post it now, press Post to players later." : "The files to post are in Saved\\Share.";
             Say(Light.Staged, packed ? "Game packed" : "Share Game closed", packed ? next : "No new game was packed.");
             if (packed) Notify(p.Name + " is packed", next, ToolTipIcon.Info);
+            if (packed && Poster.RepoOf(p.Dir) != null) Post(PostGame);      // goes straight on to posting, which asks before anything is public
         }
+
+        static bool SkipsQuestions(string dir) { try { return File.ReadAllText(Path.Combine(dir, "Updater", "Share.ps1")).Contains("$NoAsk"); } catch (Exception) { return false; } }
 
         // ---- to the players' page
 
