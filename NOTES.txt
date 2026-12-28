@@ -1,1 +1,1 @@
-New Build folders button: your newest build goes in one folder and older ones move to another.
+New Plugins button: keep a plugin library, add plugins to your project, and search GitHub for ones that suit your Unreal version.

@@ -137,7 +137,7 @@ namespace PitCrew
         }
     }
 
-    class Main : Form
+    partial class Main : Form
     {
         readonly Settings set = new Settings(Path.Combine(Sys.Home, "settings.txt"));
         readonly System.Windows.Forms.Timer clock = new System.Windows.Forms.Timer { Interval = 500 };
@@ -219,6 +219,7 @@ namespace PitCrew
                 Opt("Keep a log for Claude", "log", true, on => { if (!on) Log.Write("Log turned off"); Log.On = on; }) });
             var fold = new Btn("Folders to scan...", false, PickFolders); fold.Height = Ui.S(28); opts.Controls.Add(fold);
             var builds = new Btn("Build folders...", false, BuildFolders); builds.Height = Ui.S(28); opts.Controls.Add(builds);
+            var plugs = new Btn("Plugins...", false, PluginsWindow); plugs.Height = Ui.S(28); opts.Controls.Add(plugs);
             root.Controls.Add(top, 0, 0); root.Controls.Add(mid, 0, 1); root.Controls.Add(drop, 0, 2); root.Controls.Add(tabs, 0, 3); root.Controls.Add(box, 0, 4); root.Controls.Add(opts, 0, 5);
             var foot = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, WrapContents = false };
             foot.Controls.Add(new Label { Text = "Version " + Updater.Current, AutoSize = true, ForeColor = Ui.Dim, Font = Ui.F(9), Margin = new Padding(0, Ui.S(3), Ui.S(10), 0) });

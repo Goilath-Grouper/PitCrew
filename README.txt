@@ -25,6 +25,11 @@ BUILD FOLDERS
   game zip lands in the latest folder and the one before it moves to the old versions folder. Nothing is
   deleted, so clear out old versions yourself when they take too much space.
 
+PLUGINS
+  Press Plugins. Drop plugin zips on that window to keep them in your library, pick one and press Add to this
+  project. Find plugins searches GitHub and shows which Unreal version each one says it is for.
+  This works on Unreal projects. A finished, packaged game can't take new plugins.
+
 IF IT DOESN'T COMPILE
   Press Send to Claude. The first time, paste the link to your project's Claude chat.
   Pit Crew opens that chat, pastes the errors and presses Enter for you. Leave Claude in front for a few seconds.

@@ -116,6 +116,14 @@ Ok ($script:sent -eq $true) 'send: pressed Enter'
 Ok ([bool](Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'GOT report-from-pitcrew*' })) 'send: the page got the text and Enter'
 Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
 
+# the real plugin search, only reported: GitHub limits how often a shared machine may ask
+try {
+    $lib = [Reflection.Assembly]::LoadFrom("$PWD\out\PitCrew.exe").GetType('PitCrew.PluginLib')
+    $hits = $lib.GetMethod('Search').Invoke($null, @('', '5.4.0'))
+    foreach ($h in $hits) { Write-Host "     FOUND $($h.GetType().GetField('Repo').GetValue($h))" }
+    if ($hits.Count) { $at = $lib.GetMethod('Download').Invoke($null, @($hits[0], "$work\plib")); Write-Host "     GOT $(Test-Path "$at\*.uplugin")" }
+} catch { Write-Host "     SEARCH SAID $($_.Exception.GetBaseException().Message)" }
+
 Ok ((Setup '/S') -eq 0) 'install: setup finishes'
 Ok ((Test-Path "$dir\PitCrew.exe") -and (Test-Path $menu) -and (Test-Path $desk)) 'install: app and shortcuts are there'
 Ok ((Get-ItemProperty $key).DisplayVersion -eq $ver -and (Get-ItemProperty $key).InstallLocation -eq $dir) 'install: listed in Windows'

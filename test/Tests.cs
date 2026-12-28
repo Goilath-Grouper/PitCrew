@@ -89,6 +89,27 @@ static class Tests {
       mk("1.1.0","two"); Builds.Keep(sh,la,ol,DateTime.Now); var d1=Directory.GetDirectories(ol); Ok(R(la+"/G.zip")=="two"&&d1.Length==1&&Path.GetFileName(d1[0]).StartsWith("1.0.0")&&R(d1[0]+"/G.zip")=="one"&&R(sh+"/G.zip")=="two","old build moved, source kept");
       mk("1.2.0","three"); Builds.Keep(sh,la,"",DateTime.Now); Ok(Directory.GetDirectories(la+"/Old versions").Length==1,"default old folder");
       Ok(Throws(()=>Builds.Keep(sh,sh,"",DateTime.Now)).Contains("different")&&Throws(()=>Builds.Keep(sh,la,la,DateTime.Now)).Contains("different"),"same folders refused"); }
+    // plugin library
+    { string lib=t+"/plib";
+      W(t+"/src/Nice/Nice.uplugin","{\"EngineVersion\":\"5.8.0\",\"VersionName\":\"2.0\",\"Modules\":[{}]}"); W(t+"/src/Nice/Source/n.cpp","x");
+      Ok(PluginLib.Import(t+"/src",lib)==1&&PluginLib.List(lib).Single().Name=="Nice","plugin imported and listed");
+      var i=PluginLib.List(lib)[0];
+      Ok(PluginLib.Check(i,"5.8.1",false).Rank==0&&PluginLib.Check(i,"5.9",false).Rank==1&&PluginLib.Check(i,"5.4",false).Rank==2&&PluginLib.Check(i,"5.9",true).Rank==2&&PluginLib.Check(PluginLib.Parse("junk","J"),"5.8",false).Rank==1,"version fit");
+      Ok(Throws(()=>PluginLib.Import(t+"/src",lib)).Contains("already"),"library copy not overwritten");
+      var pl=Intake.Make(new[]{i.Dir},p); Ok(pl.Copies.Count==2&&pl.Copies.All(c=>c.To.Replace('\\','/').Contains("/Plugins/Nice/")),"plugin goes into the project's Plugins"); }
+    // searching and downloading, against a stand-in for GitHub
+    { string zd=t+"/zsrc/Repo-main/Plug"; W(zd+"/Far.uplugin","{}"); W(zd+"/Source/f.cpp","x"); ZipFile.CreateFromDirectory(t+"/zsrc",t+"/dl.zip");
+      var web=new System.Net.HttpListener(); web.Prefixes.Add("http://127.0.0.1:8766/"); web.Start();
+      var th=new System.Threading.Thread(()=>{ try { while(true){ var c=web.GetContext(); string url=c.Request.RawUrl; byte[] b=null;
+          Func<string,byte[]> enc=x=>System.Text.Encoding.UTF8.GetBytes(x.Replace('\'','"'));
+          if(url.StartsWith("/search")) b=enc("{'items':[{'full_name':'a/gone','default_branch':'main'},{'full_name':'a/old','default_branch':'main','stargazers_count':9},{'full_name':'a/Repo','default_branch':'main','stargazers_count':1,'license':{'spdx_id':'MIT'}},{'full_name':'a/nothing','default_branch':'main'}]}");
+          else if(url.Contains("a/old/git")) b=enc("{'tree':[{'path':'O.uplugin'}]}"); else if(url.Contains("a/Repo/git")) b=enc("{'tree':[{'path':'Plug/Far.uplugin'}]}"); else if(url.Contains("nothing/git")) b=enc("{'tree':[{'path':'readme.md'}]}");
+          else if(url.EndsWith("O.uplugin")) b=enc("{'EngineVersion':'4.27.0'}"); else if(url.EndsWith("Far.uplugin")) b=enc("{'EngineVersion':'5.8.0'}"); else if(url.StartsWith("/a/Repo/zip")) b=File.ReadAllBytes(t+"/dl.zip");
+          if(b==null) c.Response.StatusCode=404; else c.Response.OutputStream.Write(b,0,b.Length); c.Response.Close(); } } catch(Exception){} }){IsBackground=true}; th.Start();
+      PluginLib.Api=PluginLib.Raw=PluginLib.Zips="http://127.0.0.1:8766";
+      var r=PluginLib.Search("x","5.8.0"); Ok(r.Count==2&&r[0].Repo=="a/Repo"&&r[0].Fit.Rank==0&&r[0].License=="MIT"&&r[1].Fit.Rank==1,"search: plugins only, best version first");
+      var at=PluginLib.Download(r[0],t+"/dlib"); Ok(File.Exists(at+"/Far.uplugin")&&File.Exists(at+"/Source/f.cpp"),"download lands in the library");
+      web.Stop(); }
     // sending errors to Claude
     Ok(Builder.IsClaudeWindow("claude","Claude")&&Builder.IsClaudeWindow("chrome","Drag game - Claude - Google Chrome")&&Builder.IsClaudeWindow("msedge","Claude and 3 more pages - Personal - Microsoft Edge")&&Builder.IsClaudeWindow("firefox","Claude \u2014 Mozilla Firefox"),"Claude windows");
     Ok(!Builder.IsClaudeWindow("notepad","Give to Claude.txt - Notepad")&&!Builder.IsClaudeWindow("PitCrew","Send errors to Claude")&&!Builder.IsClaudeWindow("chrome","Give to Claude.txt - Google Chrome")&&!Builder.IsClaudeWindow("chrome","Claude Monet - Wikipedia - Google Chrome"),"other windows are left alone");
