@@ -116,13 +116,19 @@ Ok ($script:sent -eq $true) 'send: pressed Enter'
 Ok ([bool](Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'GOT report-from-pitcrew*' })) 'send: the page got the text and Enter'
 Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
 
-# the real plugin search, only reported: GitHub limits how often a shared machine may ask
+# the real plugin search, only reported: GitHub limits how often a shared machine may ask.
+# Windows PowerShell, so it runs on the same .NET as the app
+@'
+param($exe, $into)
 try {
-    $lib = [Reflection.Assembly]::LoadFrom("$PWD\out\PitCrew.exe").GetType('PitCrew.PluginLib')
+    $lib = [Reflection.Assembly]::LoadFrom($exe).GetType('PitCrew.PluginLib')
     $hits = $lib.GetMethod('Search').Invoke($null, @('', '5.4.0'))
     foreach ($h in $hits) { Write-Host "     FOUND $($h.GetType().GetField('Repo').GetValue($h))" }
-    if ($hits.Count) { $at = $lib.GetMethod('Download').Invoke($null, @($hits[0], "$work\plib")); Write-Host "     GOT $(Test-Path "$at\*.uplugin")" }
+    if ($hits.Count) { $at = $lib.GetMethod('Download').Invoke($null, @($hits[0], $into)); Write-Host "     GOT $(Test-Path "$at\*.uplugin")" }
+    else { Write-Host '     FOUND nothing' }
 } catch { Write-Host "     SEARCH SAID $($_.Exception.GetBaseException().Message)" }
+'@ | Set-Content "$work\search.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$work\search.ps1" "$PWD\out\PitCrew.exe" "$work\plib"
 
 Ok ((Setup '/S') -eq 0) 'install: setup finishes'
 Ok ((Test-Path "$dir\PitCrew.exe") -and (Test-Path $menu) -and (Test-Path $desk)) 'install: app and shortcuts are there'
