@@ -47,6 +47,15 @@ SHARE GAME
   If your project has a Share Game.bat, the Share game button runs it in its own
   window. Compiling waits until that window closes.
 
+POST TO PLAYERS
+  After Share game, this puts the finished game on your players' GitHub page:
+  the release, the game's zip and latest.json. It asks before anything goes public,
+  and players see nothing until both files are there. The button shows up when the
+  project has a page in Updater\Share\repo.txt and a finished game in Saved\Share.
+  The first time it asks for a sign-in of its own, which can post to that one page only.
+  Press Stop to break off. If the connection breaks, press Post to players again.
+  In the Share Game window, answer N when it asks to open the posting page.
+
 THE LOG
   Everything Pit Crew does is written to "Give to Claude.txt" in your Documents
   folder. Press "Show log" to find it, and send it to Claude when something is

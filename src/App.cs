@@ -145,7 +145,7 @@ namespace PitCrew
         readonly Tree tree = new Tree(); readonly Bar bar = new Bar(); readonly DropBox drop = new DropBox();
         readonly Label title = new Label(), sub = new Label(), head = new Label(), info = new Label(), dropText = new Label();
         readonly ErrorList errors = new ErrorList(); readonly TextBox log = new TextBox(); readonly Label empty = new Label();
-        readonly Btn play, history, share, choose, compile, open, send, copy, browse, paste, undo, tabErr, tabLog;
+        readonly Btn play, history, share, post, choose, compile, open, send, copy, browse, paste, undo, tabErr, tabLog;
         readonly LinkLabel update = new LinkLabel(), where = new LinkLabel(); Update fresh; bool checking; DateTime nextCheck = DateTime.MinValue;
         readonly StringBuilder pending = new StringBuilder();
 
@@ -154,6 +154,7 @@ namespace PitCrew
         string found; bool foundOld; readonly HashSet<string> ignored = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         DateTime closeAsked = DateTime.MinValue, started; string buildFp;
         Process sharing; bool sharingGame; DateTime sharedFrom;   // the project's Share Game.bat, in its own window
+        Poster poster; string upText = ""; double upPart; string held;    // held: a result that stays on screen until the files change. The rest: a finished game on its way to the players' page
         bool gone; int asking;              // the project's files were deleted; a message box is waiting for an answer
 
         static Label Style(Label l, float pt, Color c, bool bold) { l.Font = Ui.F(pt, bold ? FontStyle.Bold : FontStyle.Regular); l.ForeColor = c; l.AutoSize = false; l.Dock = DockStyle.Fill; l.AutoEllipsis = true; l.UseMnemonic = false; l.Margin = Padding.Empty; l.TextAlign = ContentAlignment.MiddleLeft; return l; }
@@ -175,7 +176,7 @@ namespace PitCrew
             ClientSize = new Size(Math.Min(Ui.S(860), area.Width - 40), Math.Min(Ui.S(744), area.Height - 60)); MinimumSize = new Size(Math.Min(Ui.S(850), area.Width), Math.Min(Ui.S(600), area.Height)); StartPosition = FormStartPosition.CenterScreen;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { Icon = SystemIcons.Application; }
 
-            choose = new Btn("Choose project", false, ChooseMenu); compile = new Btn("Compile now", true, CompileOrStop); open = new Btn("Open in Unreal", false, OpenUnreal); share = new Btn("Share game", false, ShareGame); play = new Btn("Play game", false, () => Batch(PlayBat)); history = new Btn("History", false, History);
+            choose = new Btn("Choose project", false, ChooseMenu); compile = new Btn("Compile now", true, CompileOrStop); open = new Btn("Open in Unreal", false, OpenUnreal); share = new Btn("Share game", false, ShareGame); post = new Btn("Post to players", false, PostGame); play = new Btn("Play game", false, () => Batch(PlayBat)); history = new Btn("History", false, History);
             send = new Btn("Send to Claude", true, SendToClaude); copy = new Btn("Copy errors", false, () => CopyErrors()); browse = new Btn("Browse...", false, Browse); paste = new Btn("Paste", false, () => PasteFiles(true));
             undo = new Btn("Undo last update", false, Undo); tabErr = new Btn("Problems", false, () => Tab(false)); tabLog = new Btn("Full log", false, () => Tab(true));
 
@@ -193,7 +194,7 @@ namespace PitCrew
             tree.Dock = DockStyle.Fill; tree.Margin = new Padding(0, Ui.S(6), 0, Ui.S(12));
             var st = Table(8, 46, 0, 18, 46); st.Controls.Add(Style(head, 20, Ui.Text, true), 0, 1); st.Controls.Add(Style(info, 10, Ui.Dim, false), 0, 2); info.TextAlign = ContentAlignment.TopLeft; info.AutoEllipsis = false; info.Padding = new Padding(Ui.S(3), 0, 0, 0);
             bar.Dock = DockStyle.Top; bar.Height = Ui.S(5); bar.Margin = new Padding(Ui.S(3), Ui.S(4), 0, 0); st.Controls.Add(bar, 0, 3);
-            st.Controls.Add(Flow(compile, play, open, share, send, copy), 0, 4); mid.Controls.Add(tree, 0, 0); mid.Controls.Add(st, 1, 0);
+            st.Controls.Add(Flow(compile, play, open, share, post, send, copy), 0, 4); mid.Controls.Add(tree, 0, 0); mid.Controls.Add(st, 1, 0);
             // drop area
             drop.Dock = DockStyle.Fill; drop.Margin = new Padding(0, 0, 0, Ui.S(8));
             var dt = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Color.Transparent, Padding = new Padding(Ui.S(16), Ui.S(15), Ui.S(8), 0) }; dt.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); dt.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -226,13 +227,14 @@ namespace PitCrew
             where.Text = "Change Claude chat"; where.AutoSize = true; where.Font = update.Font; where.LinkColor = where.ActiveLinkColor = Ui.Amber; where.LinkBehavior = LinkBehavior.HoverUnderline; where.Margin = new Padding(Ui.S(14), Ui.S(3), 0, 0); where.Visible = false;
             where.LinkClicked += (s, e) => PickChat();
             var sign = new LinkLabel { AutoSize = true, Font = update.Font, LinkColor = Ui.Amber, ActiveLinkColor = Ui.Amber, LinkBehavior = LinkBehavior.HoverUnderline, Margin = new Padding(Ui.S(14), Ui.S(3), 0, 0) };
-            Action label = () => sign.Text = GitHub.SignedIn ? "Sign out of GitHub" : "Sign in to GitHub"; label();
+            Action label = () => sign.Text = GitHub.SignedIn || GitHub.CanPost ? "Sign out of GitHub" : "Sign in to GitHub"; label();
             sign.LinkClicked += (s, e) =>
             {
-                if (GitHub.SignedIn) { if (Ask("Sign out of GitHub on this PC?")) { GitHub.SignOut(); Log.Write("Signed out of GitHub"); } label(); }
+                if (poster != null) return;
+                if (GitHub.SignedIn || GitHub.CanPost) { if (Ask("Sign out of GitHub on this PC?")) { GitHub.SignOut(); GitHub.SignOut(GitHub.Post_); Log.Write("Signed out of GitHub"); } label(); }
                 else { bool done = SignIn(); Log.Write(done ? "Signed in to GitHub" : "GitHub sign-in closed without signing in"); label(); if (done) CheckUpdate(true); }
             };
-            foot.Controls.Add(sign); foot.Controls.Add(where);
+            relabel = label; foot.Controls.Add(sign); foot.Controls.Add(where);
             var record = new LinkLabel { Text = "Show log", AutoSize = true, Font = update.Font, LinkColor = Ui.Amber, ActiveLinkColor = Ui.Amber, LinkBehavior = LinkBehavior.HoverUnderline, Margin = new Padding(Ui.S(14), Ui.S(3), 0, 0) };
             record.LinkClicked += (s, e) => { Log.Write("Show log"); try { Process.Start("explorer.exe", "/select,\"" + Log.File + "\""); } catch (Exception x) { Warn("The log is at " + Log.File + "\n\n" + x.Message); } };
             foot.Controls.Add(record); root.Controls.Add(foot, 0, 6);
@@ -247,6 +249,8 @@ namespace PitCrew
             string lp = Sys.OnThisDrive(set["project"], Application.StartupPath); if (lp != "") { if (File.Exists(lp)) UseProject(lp); else Say(Light.Idle, "Your project has moved", "It used to be at " + lp + ". Drop its .uproject file here to choose it again."); }
             Buttons(); clock.Tick += (s, e) => Tick(); clock.Start();
         }
+
+        Action relabel = () => { };
 
         CheckBox Opt(string text, string key, bool def, Action<bool> act)
         {
@@ -284,10 +288,10 @@ namespace PitCrew
 
         void Buttons()
         {
-            bool ready = p != null && !busy && !gone && sharing == null, building = builder != null;
+            bool ready = p != null && !busy && !gone && sharing == null, building = builder != null || poster != null;
             compile.Text = building ? "Stop" : "Compile now"; compile.Enabled = building || ready; choose.Enabled = !busy && !building && sharing == null; browse.Enabled = paste.Enabled = choose.Enabled && !gone;
-            share.Visible = p != null && File.Exists(ShareBat); share.Enabled = ready && !building; open.Enabled = ready && !building; send.Visible = copy.Visible = last != null && !last.Ok && !last.Stopped && !building;
-            play.Visible = p != null && File.Exists(PlayBat) && !send.Visible; play.Enabled = ready && !building; history.Visible = p != null; history.Enabled = ready && !building; undo.Visible = p != null && Intake.LastBackup(p) != null; undo.Enabled = ready && !building; bar.Visible = building; compile.Main = !send.Visible; compile.Invalidate(); where.Visible = p != null && set["chat|" + p.File] != "";
+            share.Visible = p != null && File.Exists(ShareBat); share.Enabled = ready && !building; post.Visible = p != null && !send.Visible && Poster.RepoOf(p.Dir) != null && File.Exists(Poster.InfoOf(p.Dir)); post.Enabled = ready && !building; open.Enabled = ready && !building; send.Visible = copy.Visible = last != null && !last.Ok && !last.Stopped && !building;
+            play.Visible = p != null && File.Exists(PlayBat) && !send.Visible; if (send.Visible) post.Visible = false; play.Enabled = ready && !building; history.Visible = p != null; history.Enabled = ready && !building; undo.Visible = p != null && Intake.LastBackup(p) != null; undo.Enabled = ready && !building; bar.Visible = building; compile.Main = !send.Visible; compile.Invalidate(); where.Visible = p != null && set["chat|" + p.File] != "";
         }
 
         void ShowDrop()
@@ -302,7 +306,7 @@ namespace PitCrew
         void UseProject(string file)
         {
             try { p = Project.Load(file); } catch (Exception x) { Warn(x.Message); return; }
-            gone = false;
+            gone = false; held = null;
             engine = Engine.Find(p); string own = set["engine|" + p.Association]; if (engine == null && Engine.Valid(own)) engine = own;
             set["project"] = p.File;
             var rec = new[] { p.File }.Concat(set["recent"].Split('|')).Where(f => f != "").Distinct(StringComparer.OrdinalIgnoreCase).Take(8); set["recent"] = string.Join("|", rec.ToArray());
@@ -450,6 +454,9 @@ namespace PitCrew
             if (engine == null) return;
             if (f != fp) { fp = f; changed = DateTime.UtcNow; }
             bool dirty = f != set["built|" + p.File];
+            if (held == "*") held = f;
+            if (!dirty && !forced && held == f) { MarkDone(); return; }
+            held = null;
             if (!dirty && !forced) { MarkDone(); if (last == null || last.Ok) Say(Light.Green, "Ready to run", last == null ? "Everything is compiled. Pit Crew is watching for changes." : (last.UpToDate ? "Unreal says everything was already up to date." : "Compiled in " + Since(last.Took) + ".") + " Watching for changes."); else Failed(); return; }
             bool auto = set.Flag("auto", true) && f != failedFp;
             if (!forced && !auto) { if (f == failedFp && last == null) return; if (f == failedFp) Failed(); else Say(Light.Staged, "Changes not compiled yet", "Automatic compiling is off. Press Compile now when you're ready."); return; }
@@ -470,6 +477,7 @@ namespace PitCrew
 
         void CompileOrStop()
         {
+            if (poster != null) { poster.Stop = true; compile.Enabled = false; Log.Write("Stop posting"); return; }
             if (builder != null) { var b = builder; compile.Enabled = false; ThreadPool.QueueUserWorkItem(_ => b.Stop()); return; }
             if (p == null || busy || sharing != null || Missing() || !NeedEngine()) return;
             if (Engine.IsRunning()) { if (!CloseUnreal("Unreal has to be closed while your game compiles.")) return; forced = true; Say(Light.Staged, "Waiting for Unreal to close", "If Unreal asks, save your work there."); return; }
@@ -534,22 +542,52 @@ namespace PitCrew
             catch (Exception x) { Warn(name + ".bat didn't start.\n\n" + x.Message); return; }
             if (sharing == null) return;
             sharingGame = share; Log.Write("Started " + bat);
-            Say(Light.Staged, share ? "Sharing your game" : "Starting your game", "Answer any questions in the " + name + " window. Compiling waits until it closes."); Buttons();
+            Say(Light.Staged, share ? "Sharing your game" : "Starting your game", "Answer any questions in the " + name + " window. Compiling waits until it closes." + (share && Poster.RepoOf(p.Dir) != null ? " When it asks to open the posting page, answer N: Pit Crew can post it for you." : "")); Buttons();
         }
 
         void Shared()
         {
             sharing.Dispose(); sharing = null; fp = null;
-            if (!sharingGame) { Log.Write("Play Game window closed"); last = null; errors.Items.Clear(); Tab(showLog); Say(Light.Staged, "Checking your files", ""); Buttons(); return; }
+            if (!sharingGame) { held = null; Log.Write("Play Game window closed"); last = null; errors.Items.Clear(); Tab(showLog); Say(Light.Staged, "Checking your files", ""); Buttons(); return; }
             var made = new FileInfo(Path.Combine(p.Dir, "Saved", "Share", "latest.json"));
             bool packed = made.Exists && made.LastWriteTimeUtc >= sharedFrom.AddSeconds(-2);
             Log.Write("Share Game closed, " + (packed ? "a new game was packed" : "nothing new was packed"));
             // its window is gone by now, so keep the end of what Unreal wrote if it got that far
             var said = new FileInfo(Path.Combine(p.Dir, "Saved", "Share", "build.log"));
             if (!packed && said.Exists && said.LastWriteTimeUtc >= sharedFrom) try { var l = File.ReadAllLines(said.FullName); Log.Write("End of Saved\\Share\\build.log:\n" + string.Join("\n", l.Skip(Math.Max(0, l.Length - 60)).ToArray())); } catch (IOException) { }
-            last = null; errors.Items.Clear(); Tab(showLog); Buttons();
-            Say(Light.Staged, packed ? "Game packed" : "Share Game closed", packed ? "The files to post are in Saved\\Share." : "No new game was packed.");
-            if (packed) Notify(p.Name + " is packed", "The files to post are in Saved\\Share.", ToolTipIcon.Info);
+            last = null; held = packed ? "*" : null; errors.Items.Clear(); Tab(showLog); Buttons();
+            string next = Poster.RepoOf(p.Dir) != null ? "Try it with Play game or from Saved\\Share\\Build, then press Post to players." : "The files to post are in Saved\\Share.";
+            Say(Light.Staged, packed ? "Game packed" : "Share Game closed", packed ? next : "No new game was packed.");
+            if (packed) Notify(p.Name + " is packed", next, ToolTipIcon.Info);
+        }
+
+        // ---- to the players' page
+
+        void PostGame()
+        {
+            if (p == null || busy || builder != null || sharing != null || poster != null || Missing()) return;
+            Poster q; try { q = Poster.Read(p.Dir, p.Name); } catch (Exception x) { Warn(x.Message); return; }
+            if (!GitHub.CanPost) { bool ok = SignIn(q.Repo); Log.Write(ok ? "Signed in for posting" : "Posting sign-in closed without signing in"); relabel(); if (!ok) return; }
+            string made = File.GetLastWriteTime(q.Info).ToString("MMM d, h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
+            if (!Ask("Post version " + q.Version + " to players now?\n\nMade " + made + ", " + (q.Size / 1048576) + " MB\nPage: github.com/" + q.Repo + "\n\nWhat's new: " + (q.Notes == "" ? "(nothing written)" : q.Notes) + "\n\nAnyone can download it, and players' games will offer it as an update.")) return;
+            // the box waits for an answer, and things may have moved on meanwhile
+            if (busy || builder != null || sharing != null || poster != null) return;
+            poster = q; busy = true; upPart = 0; bar.Value = 0; upText = "Getting ready"; started = DateTime.Now; string name = p.Name;
+            q.Progress = (what, part) => { upText = what; upPart = part; };
+            Log.Write("Posting " + q.Title + " to " + q.Repo); Say(Light.Busy, "Posting " + q.Version, "Getting ready"); Buttons();
+            var t = new System.Windows.Forms.Timer { Interval = 500 }; t.Tick += (s, e) => { if (poster == null) return; bar.Value = tree.Part = upPart; info.Text = upText + (upPart > 0 && upPart < 1 ? ", " + (int)(upPart * 100) + "% of " + (q.Size / 1048576) + " MB" : "") + ". Players see nothing until it's all there."; }; t.Start();
+            new Thread(() =>
+            {
+                string err = null; bool stopped = false;
+                try { q.Run(); } catch (OperationCanceledException) { stopped = true; } catch (Oops x) { err = x.Message; } catch (Exception x) { err = "Posting didn't work. " + x.Message; Log.Write("Posting: " + x); }
+                Post(() =>
+                {
+                    t.Stop(); t.Dispose(); poster = null; busy = false; held = "*"; tree.Part = -1; bar.Value = 0; relabel(); Buttons(); if (exiting) return;
+                    if (stopped) Say(Light.Staged, "Posting stopped", "Nothing changed for players.");
+                    else if (err != null) { Say(Light.Red, "Not posted", err); if (set.Flag("sound", true)) Sound.Play(false); Notify(name + " wasn't posted", err, ToolTipIcon.Error); }
+                    else { Say(Light.Green, "Version " + q.Version + " is posted", "Players' games will offer it by themselves. It took " + Since(DateTime.Now - started) + "."); if (set.Flag("sound", true)) Sound.Play(true); Notify(name + " " + q.Version + " is posted", "Players' games will offer it by themselves.", ToolTipIcon.Info); }
+                });
+            }) { IsBackground = true }.Start();
         }
 
         void OpenUnreal()
@@ -841,18 +879,21 @@ namespace PitCrew
             catch (Exception) { MessageBox.Show("Open this address in your browser:\n\n" + otherwise, "Pit Crew"); }
         }
 
-        bool SignIn()
+        /// <summary>Without a repository: the sign-in that reads Pit Crew's own updates. With one: a second, separate sign-in that can post to that page only.</summary>
+        bool SignIn(string postTo = null)
         {
-            const string make = "https://github.com/settings/apps/new?name=PitCrew-updates-Goilath&url=https://github.com/" + GitHub.Repo + "&public=false&webhook_active=false&contents=read";
-            using (var w = new Form { Text = "Sign in to GitHub", BackColor = Ui.Back, ForeColor = Ui.Text, Font = Font, AutoScaleMode = AutoScaleMode.None, ClientSize = new Size(Ui.S(600), Ui.S(330)), StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.FixedDialog })
+            bool posting = postTo != null; string repoName = posting ? postTo.Split('/')[1] : "PitCrew", saved = posting ? "ghPostClient" : "ghClient", app = "PitCrew-updates-Goilath";
+            if (posting) { app = "PitCrew-post-" + postTo.Split('/')[0]; if (app.Length > 34) app = app.Substring(0, 34).TrimEnd('-'); }
+            string make = "https://github.com/settings/apps/new?name=" + app + "&url=https://github.com/" + (postTo ?? GitHub.Repo) + "&public=false&webhook_active=false&contents=" + (posting ? "write" : "read");
+            using (var w = new Form { Text = posting ? "Sign in to post games" : "Sign in to GitHub", BackColor = Ui.Back, ForeColor = Ui.Text, Font = Font, AutoScaleMode = AutoScaleMode.None, ClientSize = new Size(Ui.S(600), Ui.S(330)), StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.FixedDialog })
             using (var t = new System.Windows.Forms.Timer())
             {
                 var why = Style(new Label(), 10, Ui.Dim, false); why.AutoEllipsis = false; why.TextAlign = ContentAlignment.TopLeft;
-                why.Text = "First time only: make a small GitHub app that can read your PitCrew repository and nothing else.\n\n"
+                why.Text = (posting ? "First time only: make a small GitHub app that can post to " + repoName + " and nothing else. It's separate from the one for Pit Crew's updates.\n\n" : "First time only: make a small GitHub app that can read your PitCrew repository and nothing else.\n\n")
                     + "1. Press Make the app. Tick Enable Device Flow, then press Create GitHub App.\n"
-                    + "2. Choose Install App, pick Only select repositories, then PitCrew.\n"
+                    + "2. Choose Install App, pick Only select repositories, then " + repoName + ".\n"
                     + "3. Copy the app's Client ID into the box below. Your other PCs only need this same ID.";
-                var id = new TextBox { Dock = DockStyle.Top, BackColor = Ui.Panel, ForeColor = Ui.Text, BorderStyle = BorderStyle.FixedSingle, Font = Ui.F(10), Margin = Padding.Empty, Text = set["ghClient"] };
+                var id = new TextBox { Dock = DockStyle.Top, BackColor = Ui.Panel, ForeColor = Ui.Text, BorderStyle = BorderStyle.FixedSingle, Font = Ui.F(10), Margin = Padding.Empty, Text = set[saved] };
                 var status = Style(new Label(), 11, Ui.Text, true); status.AutoEllipsis = false;
                 DeviceCode code = null; string client = null; bool working = false, ok = false; DateTime until = DateTime.MinValue;
                 Btn go = null;
@@ -868,7 +909,7 @@ namespace PitCrew
                             w.BeginInvoke((Action)(() =>
                             {
                                 if (err != null) { status.Text = err; go.Enabled = id.Enabled = true; return; }
-                                set["ghClient"] = client; code = c; until = DateTime.UtcNow.AddSeconds(c.Expires);
+                                set[saved] = client; code = c; until = DateTime.UtcNow.AddSeconds(c.Expires);
                                 try { Clipboard.SetText(c.User); } catch (ExternalException) { }
                                 status.Text = "Your code is " + c.User + " (copied). Paste it on the GitHub page and approve.";
                                 Web(c.Uri, c.Uri); t.Interval = c.Interval * 1000 + 500; t.Start();
@@ -884,7 +925,7 @@ namespace PitCrew
                     working = true; var c = code; var cl = client;
                     ThreadPool.QueueUserWorkItem(_ =>
                     {
-                        bool done = false; string err = null; try { done = GitHub.Poll(cl, c); } catch (Exception x) { err = x.Message; }
+                        bool done = false; string err = null; try { done = GitHub.Poll(cl, c, posting ? GitHub.Post_ : ""); } catch (Exception x) { err = x.Message; }
                         try
                         {
                             w.BeginInvoke((Action)(() =>
@@ -929,6 +970,11 @@ namespace PitCrew
                 e.Cancel = true; Hide();
                 if (!trayTold) { trayTold = true; tray.ShowBalloonTip(5000, "Pit Crew is still watching", "It's down here by the clock. Right-click it to exit.", ToolTipIcon.Info); }
                 return;
+            }
+            if (poster != null)
+            {
+                if (e.CloseReason == CloseReason.UserClosing && !Ask("Your game is still being posted. Stop and exit? Players won't see anything of it.")) { exiting = false; e.Cancel = true; return; }
+                exiting = true; if (poster != null) poster.Stop = true;
             }
             if (builder != null)
             {

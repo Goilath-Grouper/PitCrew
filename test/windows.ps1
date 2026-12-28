@@ -53,12 +53,25 @@ $p.Refresh()
 Ok ([Click]::Button($p.MainWindowHandle, 'Share game')) 'share: button is there'
 Ok (Until 20 { Test-Path "$game\shared.txt" }) 'share: runs Share Game.bat'
 "@echo off`r`necho ran> `"%~dp0played.txt`"" | Set-Content "$game\Play Game.bat"
+# a finished game and a players' page, so the post button shows up. The sign-in opens, and nothing is posted without it
+New-Item -ItemType Directory -Force "$game\Updater\Share", "$game\Saved\Share" | Out-Null
+'https://github.com/Example-Owner/Example-Game' | Set-Content "$game\Updater\Share\repo.txt"
+'pretend' | Set-Content "$game\Saved\Share\Game-Windows.zip"; $z = Get-Item "$game\Saved\Share\Game-Windows.zip"
+@{ version = '1.0.0'; file = $z.Name; size = $z.Length; sha256 = (Get-FileHash $z).Hash; notes = 'n' } | ConvertTo-Json | Set-Content "$game\Saved\Share\latest.json"
 Start-Sleep 3
 "// changed again" | Add-Content "$game\Source\Game\A.cpp"
 Start-Sleep 12
 $p.Refresh()
 Ok ([Click]::Button($p.MainWindowHandle, 'Play game')) 'play: button is there'
 Ok (Until 20 { Test-Path "$game\played.txt" }) 'play: runs Play Game.bat'
+Start-Sleep 5
+$p.Refresh()
+Add-Type 'using System;using System.Runtime.InteropServices;public class Top{[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindow(string c,string t);}'
+Ok ([Click]::Button($p.MainWindowHandle, 'Post to players')) 'post: button is there'
+$script:sign = [IntPtr]::Zero
+Ok (Until 20 { $script:sign = [Top]::FindWindow($null, 'Sign in to post games'); $script:sign -ne [IntPtr]::Zero }) 'post: asks to sign in first'
+Ok ([Click]::Button($script:sign, 'Cancel')) 'post: sign-in can be cancelled'
+Ok (Until 10 { [Top]::FindWindow($null, 'Sign in to post games') -eq [IntPtr]::Zero }) 'post: sign-in closes'
 # delete the project while the app is open: it must wait quietly, not stack error boxes
 Add-Type 'using System;using System.Text;using System.Runtime.InteropServices;public class Wins{delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool EnumWindows(P p,IntPtr l);[DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);[DllImport("user32.dll")]static extern int GetWindowThreadProcessId(IntPtr h,out int id);[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr h,StringBuilder s,int n);public static int Boxes(int pid){int c=0;EnumWindows((h,l)=>{int id;GetWindowThreadProcessId(h,out id);var s=new StringBuilder(64);GetClassName(h,s,64);if(id==pid&&IsWindowVisible(h)&&s.ToString()=="#32770")c++;return true;},IntPtr.Zero);return c;}}'
 Start-Sleep 3

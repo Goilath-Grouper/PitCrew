@@ -26,6 +26,39 @@ static class Tests {
     Ok(sent.Count==2&&sent[0]=="Bearer a2"&&sent[1]=="Bearer a2"&&leaked=="none","expired sign-in renewed, storage gets none of it");
     GitHub.SignOut(); Ok(!GitHub.SignedIn,"signs out"); l.Stop();
   }
+  // posting: a pretend GitHub that keeps releases, breaks the first upload and refuses when told to
+  static void PostTests(string t){
+    Sys.Home=t+"/ghp"; var probe=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0); probe.Start(); int port=((System.Net.IPEndPoint)probe.LocalEndpoint).Port; probe.Stop();
+    string at="http://localhost:"+port; var l=new System.Net.HttpListener(); l.Prefixes.Add(at+"/"); l.Start(); var did=new System.Collections.Generic.List<string>(); string rel="", assets="", posted=""; int refuse=0, breaks=1; bool auths=true; long got=0;
+    new System.Threading.Thread(()=>{ while(true){ System.Net.HttpListenerContext c; try{ c=l.GetContext(); }catch(Exception){ return; } try{ string path=c.Request.Url.AbsolutePath, m=c.Request.HttpMethod, body="{}"; int code=200; var ms=new MemoryStream();
+      if(path=="/login/oauth/access_token"){ c.Request.InputStream.CopyTo(ms); body="{\"access_token\":\"w1\",\"refresh_token\":\"\"}"; }
+      else { if(c.Request.Headers["Authorization"]!="Bearer w1") auths=false; did.Add(m+" "+path);
+        if(m=="POST"&&path.EndsWith("/assets")&&breaks-->0){ c.Response.Abort(); continue; }
+        c.Request.InputStream.CopyTo(ms); string text=System.Text.Encoding.UTF8.GetString(ms.ToArray());
+        if(refuse!=0&&m!="GET"){ code=refuse; body="{\"message\":\"Resource not accessible by integration\"}"; }
+        else if(m=="GET"&&path.EndsWith("/releases")) body="["+rel+"]";
+        else if(m=="GET") body="["+assets+"]";
+        else if(m=="DELETE"){ code=204; body=""; assets=""; }
+        else if(m=="POST"&&path.EndsWith("/releases")){ posted=text; body="{\"id\":7,\"draft\":true}"; }
+        else if(m=="POST"){ got+=ms.Length; string nm=c.Request.QueryString["name"]; var h=string.Concat(System.Security.Cryptography.SHA256.Create().ComputeHash(ms.ToArray()).Select(b=>b.ToString("x2")).ToArray()); body="{\"id\":9,\"name\":\""+nm+"\",\"state\":\"uploaded\",\"size\":"+ms.Length+",\"digest\":\"sha256:"+h+"\"}"; assets+=(assets==""?"":",")+body; }
+        else if(m=="PATCH"){ posted=text; body="{\"draft\":false,\"tag_name\":\"v2.0.0\"}"; } }
+      c.Response.StatusCode=code; var o=System.Text.Encoding.UTF8.GetBytes(body); if(code!=204) c.Response.OutputStream.Write(o,0,o.Length); c.Response.Close(); }catch(Exception){} } }){IsBackground=true}.Start();
+    GitHub.Web=GitHub.Api=GitHub.Uploads=at; Poster.Wait=100; string g=t+"/pg", s=g+"/Saved/Share"; var big=new byte[3000000]; new Random(1).NextBytes(big);
+    Ok(Poster.RepoOf(g)==null&&Throws(()=>Poster.Read(g,"X"))!=null,"no players' page, no posting"); W(g+"/Updater/Share/repo.txt","https://github.com/Some-One/My-Game\n"); Ok(Poster.RepoOf(g)=="Some-One/My-Game","players' page read");
+    W(t+"/pe/Updater/Share/repo.txt","https://github.com.evil.example/a/b"); Ok(Poster.RepoOf(t+"/pe")==null,"other sites refused"); Ok(Throws(()=>Poster.Read(g,"X")).Contains("Share game first"),"nothing made yet");
+    Directory.CreateDirectory(s); File.WriteAllBytes(s+"/G-Windows.zip",big); string sha=string.Concat(System.Security.Cryptography.SHA256.Create().ComputeHash(big).Select(b=>b.ToString("x2")).ToArray());
+    W(s+"/latest.json","{\"version\":\"2.0.0\",\"file\":\"G-Windows.zip\",\"size\":3000000,\"sha256\":\""+sha+"\",\"notes\":\"It's \\\"new\\\".\"}");
+    var q=Poster.Read(g,"QuarterMileLadder"); Ok(q.Title=="Quarter Mile Ladder 2.0.0"&&q.Notes=="It's \"new\".","finished game read"); Ok(Throws(()=>q.Run()).Contains("Sign in"),"needs its own sign-in");
+    GitHub.Poll("Iv1.0123456789abcdef",new DeviceCode{Device="d",Interval=1},GitHub.Post_); Ok(GitHub.CanPost&&!GitHub.SignedIn,"posting sign-in is separate");
+    rel="{\"tag_name\":\"v1.9.0\",\"draft\":false,\"id\":1}"; double top=0; q.Progress=(w,p)=>top=Math.Max(top,p); q.Run();
+    Ok(got==3000000+new FileInfo(s+"/latest.json").Length&&top==1,"both files sent whole after a broken upload"); Ok(did[did.Count-1]=="PATCH /repos/Some-One/My-Game/releases/7"&&posted.Contains("\"draft\":false")&&posted.Contains("\"make_latest\":\"true\""),"public only at the very end"); Ok(did.Count(x=>x=="POST /repos/Some-One/My-Game/releases")==1&&auths,"one release, always signed in");
+    rel="{\"tag_name\":\"v2.0.0\",\"draft\":true,\"id\":7}"; got=0; did.Clear(); q.Run(); Ok(got==0&&!did.Contains("POST /repos/Some-One/My-Game/releases"),"an unfinished draft is finished, not repeated");
+    rel="{\"tag_name\":\"v2.0.0\",\"draft\":false,\"id\":7}"; Ok(Throws(()=>q.Run()).Contains("already posted"),"same version refused"); rel="{\"tag_name\":\"v2.0.1\",\"draft\":false,\"id\":7}"; Ok(Throws(()=>q.Run()).Contains("newer"),"older version refused");
+    rel=""; refuse=403; Ok(Throws(()=>q.Run()).Contains("Read and write"),"missing permission explained"); refuse=0;
+    assets=""; did.Clear(); q.Progress=(w,p)=>{ if(p>.3) q.Stop=true; }; bool st=false; try{ q.Run(); }catch(OperationCanceledException){ st=true; } Ok(st&&!did.Any(x=>x.StartsWith("PATCH")),"stopping leaves nothing public"); q.Stop=false; q.Progress=(w,p)=>{};
+    big[5]++; File.WriteAllBytes(s+"/G-Windows.zip",big); Ok(Throws(()=>q.Run()).Contains("has changed"),"altered game refused"); File.WriteAllText(s+"/G-Windows.zip","x"); Ok(Throws(()=>Poster.Read(g,"X")).Contains("doesn't belong"),"mismatched files refused");
+    GitHub.SignOut(GitHub.Post_); l.Stop();
+  }
   static int Main(){
     string t=Path.Combine(Path.GetTempPath(),"pc test "+Guid.NewGuid().ToString("N").Substring(0,6)); Sys.Home=t+"/home"; string g=t+"/My Game",n=t+"/new/Game";
     Proj(g,"1"); W(g+"/Source/Game/Old.cpp","old"); W(g+"/Plugins/DLSS/DLSS.uplugin","{}"); W(g+"/Plugins/Mine/Mine.uplugin","{}"); W(g+"/Plugins/Mine/Source/gone.cpp","g"); W(g+"/Saved/save.sav","mysave"); W(g+"/Binaries/x.dll","b");
@@ -72,7 +105,7 @@ static class Tests {
     W(t+"/old/settings.txt","older"); Sys.Home=null; Sys.FindHome(t+"/exe",t+"/old"); Ok(R(t+"/exe/Data/settings.txt")=="s"&&File.Exists(t+"/old/settings.txt"),"existing Data never overwritten");
     W(t+"/block/Data","a file"); Sys.Home=null; Ok(!Sys.FindHome(t+"/block",t+"/old")&&Sys.Home==t+"/old","falls back when the folder can't be written");
     if(Sys.Windows){ string real=Path.GetFullPath(g+"/Game.uproject"); Ok(Sys.OnThisDrive("Q"+real.Substring(1),t)==real,"drive letter changed"); }
-    SignInTests(t);
+    SignInTests(t); PostTests(t);
     Ok(Sound.Wave(523,659).Length==44+2*2*(22050*16/100),"sound is a whole wave file");
     Log.File=t+"/tail.txt"; Log.Write("Compile started"); Log.Write("Unreal says:\nnoise"); var tl=Log.Tail(5); Ok(tl.Contains("Compile started")&&!tl.Contains("noise"),"report gets the app's steps, not the noise");
     Log.File=t+"/Give to Claude.txt"; Log.Limit=2000; Log.Write("one\ntwo"); Ok(File.ReadAllText(Log.File).Contains("one\r\n    two"),"log written");
