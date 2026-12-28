@@ -20,6 +20,11 @@ WHAT A PROJECT ZIP DOES
   Files that are the same are skipped, which keeps the compile short.
   The last 10 updates are backed up. "Undo last update" steps back one at a time.
 
+BUILD FOLDERS
+  Press Build folders and choose where the newest build and old versions go. After Share game, a copy of the
+  game zip lands in the latest folder and the one before it moves to the old versions folder. Nothing is
+  deleted, so clear out old versions yourself when they take too much space.
+
 IF IT DOESN'T COMPILE
   Press Send to Claude. The first time, paste the link to your project's Claude chat.
   Pit Crew opens that chat, pastes the errors and presses Enter for you. Leave Claude in front for a few seconds.

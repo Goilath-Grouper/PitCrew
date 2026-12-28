@@ -81,6 +81,14 @@ static class Tests {
     File.WriteAllText(t+"/half.zip","PK not really"); Ok(Throws(()=>Intake.Make(new[]{t+"/half.zip"},p)).Contains("damaged"),"damaged zip"); Ok(Directory.GetDirectories(Sys.Home+"/Unpacked").Length==0,"nothing left unpacked");
     Ok(Intake.Make(new[]{t+"/other/X"},p).SwitchTo!=null&&Intake.Make(new[]{n},p).AskSwitch!=null,"folders: switch or ask");
     W(t+"/pl/Cool/Cool.uplugin","{}"); plan=Intake.Make(new[]{t+"/pl/Cool"},p); Ok(plan.Copies[0].To.Replace('\\','/').EndsWith("Plugins/Cool/Cool.uplugin"),"plugin folder");
+    // latest and old builds
+    { string sh=t+"/share", la=t+"/latest", ol=t+"/oldb";
+      Action<string,string> mk=(v,body)=>{ W(sh+"/G.zip",body); W(sh+"/latest.json","{\"version\":\""+v+"\",\"file\":\"G.zip\"}"); };
+      Ok(Builds.Keep(sh,la,ol,DateTime.Now)==null,"no build, nothing kept");
+      mk("1.0.0","one"); Builds.Keep(sh,la,ol,DateTime.Now); Ok(R(la+"/G.zip")=="one"&&!Directory.Exists(ol),"first build copied");
+      mk("1.1.0","two"); Builds.Keep(sh,la,ol,DateTime.Now); var d1=Directory.GetDirectories(ol); Ok(R(la+"/G.zip")=="two"&&d1.Length==1&&Path.GetFileName(d1[0]).StartsWith("1.0.0")&&R(d1[0]+"/G.zip")=="one"&&R(sh+"/G.zip")=="two","old build moved, source kept");
+      mk("1.2.0","three"); Builds.Keep(sh,la,"",DateTime.Now); Ok(Directory.GetDirectories(la+"/Old versions").Length==1,"default old folder");
+      Ok(Throws(()=>Builds.Keep(sh,sh,"",DateTime.Now)).Contains("different")&&Throws(()=>Builds.Keep(sh,la,la,DateTime.Now)).Contains("different"),"same folders refused"); }
     // sending errors to Claude
     Ok(Builder.IsClaudeWindow("claude","Claude")&&Builder.IsClaudeWindow("chrome","Drag game - Claude - Google Chrome")&&Builder.IsClaudeWindow("msedge","Claude and 3 more pages - Personal - Microsoft Edge")&&Builder.IsClaudeWindow("firefox","Claude \u2014 Mozilla Firefox"),"Claude windows");
     Ok(!Builder.IsClaudeWindow("notepad","Give to Claude.txt - Notepad")&&!Builder.IsClaudeWindow("PitCrew","Send errors to Claude")&&!Builder.IsClaudeWindow("chrome","Give to Claude.txt - Google Chrome")&&!Builder.IsClaudeWindow("chrome","Claude Monet - Wikipedia - Google Chrome"),"other windows are left alone");

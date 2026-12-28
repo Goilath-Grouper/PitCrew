@@ -218,6 +218,7 @@ namespace PitCrew
                 Opt("Paste and send to Claude by itself", "autoSend", true, null),
                 Opt("Keep a log for Claude", "log", true, on => { if (!on) Log.Write("Log turned off"); Log.On = on; }) });
             var fold = new Btn("Folders to scan...", false, PickFolders); fold.Height = Ui.S(28); opts.Controls.Add(fold);
+            var builds = new Btn("Build folders...", false, BuildFolders); builds.Height = Ui.S(28); opts.Controls.Add(builds);
             root.Controls.Add(top, 0, 0); root.Controls.Add(mid, 0, 1); root.Controls.Add(drop, 0, 2); root.Controls.Add(tabs, 0, 3); root.Controls.Add(box, 0, 4); root.Controls.Add(opts, 0, 5);
             var foot = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, WrapContents = false };
             foot.Controls.Add(new Label { Text = "Version " + Updater.Current, AutoSize = true, ForeColor = Ui.Dim, Font = Ui.F(9), Margin = new Padding(0, Ui.S(3), Ui.S(10), 0) });
@@ -553,7 +554,55 @@ namespace PitCrew
             string next = Poster.RepoOf(p.Dir) != null ? "If you don't post it now, press Post to players later." : "The files to post are in Saved\\Share.";
             Say(Light.Staged, packed ? "Game packed" : "Share Game closed", packed ? next : "No new game was packed.");
             if (packed) Notify(p.Name + " is packed", next, ToolTipIcon.Info);
+            if (packed) KeepBuild(p);
             if (packed && Poster.RepoOf(p.Dir) != null) Post(PostGame);      // goes straight on to posting, which asks before anything is public
+        }
+
+        /// <summary>Copies the newest packed game into the folder chosen for it. A big zip takes a while, so it runs on the side.</summary>
+        void KeepBuild(Project q)
+        {
+            string latest = set["latest|" + q.File], old = set["old|" + q.File]; if (latest == "") return;
+            string from = Path.Combine(q.Dir, "Saved", "Share");
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                string said = null, err = null;
+                try { said = Builds.Keep(from, latest, old, DateTime.Now); } catch (Exception x) { err = x.Message; }
+                Post(() =>
+                {
+                    if (err != null) { Log.Write("Couldn't copy the build: " + err); Warn("The new build couldn't be put in " + latest + ".\n\n" + err + "\n\nIt is still in Saved\\Share."); }
+                    else if (said != null) { Log.Write(said); Notify("Latest build saved", said, ToolTipIcon.Info); }
+                });
+            });
+        }
+
+        void BuildFolders()
+        {
+            if (p == null) { Warn("Choose your project first."); return; }
+            var q = p;
+            using (var w = new Form { Text = "Build folders for " + q.Name, BackColor = Ui.Back, ForeColor = Ui.Text, Font = Font, AutoScaleMode = AutoScaleMode.None, ClientSize = new Size(Ui.S(600), Ui.S(340)), StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.FixedDialog })
+            {
+                var t = Table(70, 22, 40, 22, 40, 0, 40); t.Padding = new Padding(Ui.S(20), Ui.S(12), Ui.S(20), Ui.S(14));
+                var why = Style(new Label(), 10, Ui.Dim, false); why.AutoEllipsis = false; why.TextAlign = ContentAlignment.TopLeft; why.Text = "After Share game, a copy of the new build goes in the first folder. The one that was there moves to the second. Nothing is deleted.";
+                t.Controls.Add(why, 0, 0);
+                Func<string, string, int, Label> pick = (title, start, row) =>
+                {
+                    var h = Style(new Label(), 10, Ui.Text, true); h.Text = title; t.Controls.Add(h, 0, row);
+                    var at = new Label { Tag = start, AutoSize = false, Width = Ui.S(350), Height = Ui.S(28), AutoEllipsis = true, UseMnemonic = false, ForeColor = Ui.Dim, TextAlign = ContentAlignment.MiddleLeft };
+                    Action show = () => at.Text = (string)at.Tag != "" ? (string)at.Tag : row == 1 ? "Not set" : "\"Old versions\" inside the latest build folder"; show();
+                    var choose = new Btn("Choose...", false, () => { using (var d = new FolderBrowserDialog { Description = title, SelectedPath = (string)at.Tag }) if (d.ShowDialog(w) == DialogResult.OK) { at.Tag = d.SelectedPath; show(); } });
+                    var clear = new Btn("Clear", false, () => { at.Tag = ""; show(); });
+                    t.Controls.Add(Flow(at, choose, clear), 0, row + 1); return at;
+                };
+                var latest = pick("Latest build folder", set["latest|" + q.File], 1);
+                var old = pick("Old versions folder", set["old|" + q.File], 3);
+                var ok = new Btn("Save", true, () => w.DialogResult = DialogResult.OK); var no = new Btn("Cancel", false, () => w.DialogResult = DialogResult.Cancel);
+                t.Controls.Add(Flow(ok, no), 0, 6); w.Controls.Add(t); w.CancelButton = no;
+                if (w.ShowDialog(this) != DialogResult.OK) return;
+                set["latest|" + q.File] = (string)latest.Tag; set["old|" + q.File] = (string)old.Tag;
+            }
+            // a build that is already packed goes in straight away, unless that folder already holds it
+            string now = set["latest|" + q.File];
+            if (now != "" && !File.Exists(Path.Combine(now, "latest.json"))) KeepBuild(q);
         }
 
         static bool SkipsQuestions(string dir) { try { return File.ReadAllText(Path.Combine(dir, "Updater", "Share.ps1")).Contains("$NoAsk"); } catch (Exception) { return false; } }

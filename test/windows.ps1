@@ -26,7 +26,7 @@ Ok ((Setup "/S /PORTABLE /D=$port") -eq 0) 'portable: setup finishes'
 Ok ((Get-ChildItem $port | ForEach-Object Name | Sort-Object) -join ',' -eq 'PitCrew.exe,README.txt') 'portable: only the app and its readme'
 Ok (!(Test-Path $key) -and !(Test-Path $menu) -and !(Test-Path $desk)) 'portable: nothing added to Windows'
 New-Item -ItemType Directory "$port\Data" | Out-Null
-"folders`t$scan`nadded|$scan`t1`nsince|$scan`t1`naddAuto`t1`nproject`t$game\Game.uproject" | Set-Content "$port\Data\settings.txt"
+"folders`t$scan`nadded|$scan`t1`nsince|$scan`t1`naddAuto`t1`nproject`t$game\Game.uproject`nlatest|$game\Game.uproject`t$work\Latest" | Set-Content "$port\Data\settings.txt"
 $p = Start-Process "$port\PitCrew.exe" -PassThru; Ok ((Title $p) -eq 'Pit Crew (portable)') 'portable: opens'
 Ok ((Setup '/S') -eq 3 -and !(Test-Path $dir)) 'setup refuses while the app is open'
 $log = "$port\Data\Logs\Game-last.log"
@@ -98,6 +98,7 @@ $given = "$([Environment]::GetFolderPath('MyDocuments'))\Give to Claude.txt"
 $text = Get-Content $given -Raw
 Ok ($text -match 'Compile finished: worked' -and $text -match 'Unreal says' -and $text -match 'Share game' -and $text -match 'Copied:') 'log: in Documents with what happened'
 Ok (!(Test-Path "$port\Data\crash.txt")) 'no crashes'
+Ok (Until 30 { (Test-Path "$work\Latest\Game-Windows.zip") -and (Test-Path "$work\Latest\latest.json") }) 'builds: packed game copied to the latest folder'
 Shut $p
 Ok (!(Test-Path $key) -and !(Test-Path "$env:LOCALAPPDATA\PitCrew")) 'portable: nothing left in Windows after running'
 

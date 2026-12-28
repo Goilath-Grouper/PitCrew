@@ -1,1 +1,1 @@
-Send to Claude now pastes the errors into your chat and sends them by itself. You can switch that off at the bottom of the window.
+New Build folders button: your newest build goes in one folder and older ones move to another.

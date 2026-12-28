@@ -1,5 +1,6 @@
 // Posts a finished game to the players' GitHub page: a draft first, both files, then it goes public in one step.
 using System;
+using System.Globalization;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
@@ -105,6 +106,59 @@ namespace PitCrew
                 catch (IOException) { Check(); }
                 catch (WebException) { Check(); }
             }
+        }
+    }
+
+    /// <summary>Keeps the newest packed game in one folder and moves the one before it to another. Nothing is ever deleted.</summary>
+    static class Builds
+    {
+        /// <summary>Where old builds go when no folder was chosen for them.</summary>
+        public static string OldFor(string latest, string old) { return old != "" ? old : Path.Combine(latest, "Old versions"); }
+
+        static string Full(string dir) { return Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); }
+
+        /// <summary>The version and zip a latest.json describes, or null when the folder has no whole build.</summary>
+        static string[] In(string dir)
+        {
+            try
+            {
+                var d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(Path.Combine(dir, "latest.json")).TrimStart('\uFEFF'));
+                string v = Convert.ToString(d["version"]), f = Convert.ToString(d["file"]);
+                if (!Regex.IsMatch(v, @"^\d{1,5}\.\d{1,5}\.\d{1,5}$") || !Regex.IsMatch(f, @"^[A-Za-z0-9][A-Za-z0-9._ -]*\.zip$") || !File.Exists(Path.Combine(dir, f))) return null;
+                return new[] { v, f };
+            }
+            catch (FileNotFoundException) { return null; }
+            catch (DirectoryNotFoundException) { return null; }
+            catch (ArgumentException) { return null; }
+            catch (InvalidOperationException) { return null; }
+            catch (KeyNotFoundException) { return null; }
+        }
+
+        /// <summary>Copies the build in from into latest. Returns what happened, or null when there was nothing to copy.</summary>
+        public static string Keep(string from, string latest, string old, DateTime now)
+        {
+            var made = In(from); if (made == null) return null;
+            old = OldFor(latest, old);
+            if (string.Equals(Full(latest), Full(from), StringComparison.OrdinalIgnoreCase) || string.Equals(Full(old), Full(from), StringComparison.OrdinalIgnoreCase) || string.Equals(Full(old), Full(latest), StringComparison.OrdinalIgnoreCase))
+                throw new Oops("The latest build folder and the old versions folder have to be two different folders, and neither can be Saved\\Share.");
+            Directory.CreateDirectory(latest);
+            string zip = Path.Combine(latest, made[1]), info = Path.Combine(latest, "latest.json");
+            // copy first, so a full disk leaves what is there alone
+            string newZip = zip + ".new", newInfo = info + ".new";
+            File.Copy(Path.Combine(from, made[1]), newZip, true); File.Copy(Path.Combine(from, "latest.json"), newInfo, true);
+            string moved = "";
+            var was = In(latest);
+            var there = new[] { info, zip, was == null ? zip : Path.Combine(latest, was[1]) }.Distinct(StringComparer.OrdinalIgnoreCase).Where(File.Exists).ToArray();
+            if (there.Length > 0)
+            {
+                string name = (was == null ? "Build" : was[0]) + " saved " + now.ToString("yyyy-MM-dd HH.mm.ss", CultureInfo.InvariantCulture), to = Path.Combine(old, name);
+                for (int i = 2; Directory.Exists(to); i++) to = Path.Combine(old, name + " (" + i + ")");
+                Directory.CreateDirectory(to);
+                foreach (var f in there) File.Move(f, Path.Combine(to, Path.GetFileName(f)));
+                moved = " The one before it is in " + to + ".";
+            }
+            File.Move(newZip, zip); File.Move(newInfo, info);
+            return "Version " + made[0] + " is in " + latest + "." + moved;
         }
     }
 }
