@@ -1,1 +1,1 @@
-Play game button, History with undo back to any recent update, different sounds for worked and failed, Send to Claude includes what the app just did, and it asks before a zip removes more than 5 files.
+Pit Crew no longer adds "compiled" to the names of your files. They keep the names you gave them.
