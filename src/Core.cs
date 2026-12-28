@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -615,10 +616,22 @@ namespace PitCrew
         {
             using (var h = SHA1.Create()) return Path.Combine(Sys.Home, "Backups", p.Name + "-" + BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(p.Dir.ToLowerInvariant()))).Replace("-", "").Substring(0, 6));
         }
-        public static string LastBackup(Project p)
+        public static string LastBackup(Project p) { return Backups(p).FirstOrDefault(); }
+
+        /// <summary>Every update that can still be taken back, newest first.</summary>
+        public static string[] Backups(Project p)
         {
             string s = Store(p);
-            return Directory.Exists(s) ? Directory.GetDirectories(s).Where(d => File.Exists(Path.Combine(d, "list.txt"))).OrderBy(d => d, StringComparer.Ordinal).LastOrDefault() : null;
+            return Directory.Exists(s) ? Directory.GetDirectories(s).Where(d => File.Exists(Path.Combine(d, "list.txt"))).OrderByDescending(d => d, StringComparer.Ordinal).ToArray() : new string[0];
+        }
+
+        /// <summary>"12/27 6:04 PM  Game.zip (3 files)"</summary>
+        public static string Describe(string backup)
+        {
+            var l = File.ReadAllLines(Path.Combine(backup, "list.txt")); DateTime t;
+            string when = DateTime.TryParseExact(Path.GetFileName(backup), "yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture, DateTimeStyles.None, out t) ? t.ToString("g") : Path.GetFileName(backup);
+            int n = l.Count(x => x.StartsWith("old\t") || x.StartsWith("new\t"));
+            return when + "  " + l.Where(x => x.StartsWith("what\t")).Select(x => x.Substring(5)).FirstOrDefault() + " (" + n + (n == 1 ? " file)" : " files)");
         }
 
         public static void Apply(Plan plan, Project p)

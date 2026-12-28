@@ -53,6 +53,11 @@ THE LOG
   wrong. It holds file paths from your PC. Old entries are trimmed.
   Untick "Keep a log for Claude" to turn it off.
 
+PLAY, HISTORY
+  Play game runs your project's Play Game.bat. History lists recent compiles and
+  added files, and can undo back to any of the last ten updates. A zip that would
+  remove more than 5 files asks first.
+
 UPDATES
   Private repository? Press "Sign in to GitHub" at the bottom and follow the
   steps. The sign-in can only read PitCrew and is saved for this PC only.

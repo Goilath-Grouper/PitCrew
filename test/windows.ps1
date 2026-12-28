@@ -52,6 +52,13 @@ Start-Sleep 12
 $p.Refresh()
 Ok ([Click]::Button($p.MainWindowHandle, 'Share game')) 'share: button is there'
 Ok (Until 20 { Test-Path "$game\shared.txt" }) 'share: runs Share Game.bat'
+"@echo off`r`necho ran> `"%~dp0played.txt`"" | Set-Content "$game\Play Game.bat"
+Start-Sleep 3
+"// changed again" | Add-Content "$game\Source\Game\A.cpp"
+Start-Sleep 12
+$p.Refresh()
+Ok ([Click]::Button($p.MainWindowHandle, 'Play game')) 'play: button is there'
+Ok (Until 20 { Test-Path "$game\played.txt" }) 'play: runs Play Game.bat'
 # delete the project while the app is open: it must wait quietly, not stack error boxes
 Add-Type 'using System;using System.Text;using System.Runtime.InteropServices;public class Wins{delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool EnumWindows(P p,IntPtr l);[DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);[DllImport("user32.dll")]static extern int GetWindowThreadProcessId(IntPtr h,out int id);[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr h,StringBuilder s,int n);public static int Boxes(int pid){int c=0;EnumWindows((h,l)=>{int id;GetWindowThreadProcessId(h,out id);var s=new StringBuilder(64);GetClassName(h,s,64);if(id==pid&&IsWindowVisible(h)&&s.ToString()=="#32770")c++;return true;},IntPtr.Zero);return c;}}'
 Start-Sleep 3

@@ -145,7 +145,7 @@ namespace PitCrew
         readonly Tree tree = new Tree(); readonly Bar bar = new Bar(); readonly DropBox drop = new DropBox();
         readonly Label title = new Label(), sub = new Label(), head = new Label(), info = new Label(), dropText = new Label();
         readonly ErrorList errors = new ErrorList(); readonly TextBox log = new TextBox(); readonly Label empty = new Label();
-        readonly Btn share, choose, compile, open, send, copy, browse, paste, undo, tabErr, tabLog;
+        readonly Btn play, history, share, choose, compile, open, send, copy, browse, paste, undo, tabErr, tabLog;
         readonly LinkLabel update = new LinkLabel(), where = new LinkLabel(); Update fresh; bool checking; DateTime nextCheck = DateTime.MinValue;
         readonly StringBuilder pending = new StringBuilder();
 
@@ -153,7 +153,7 @@ namespace PitCrew
         string fp, failedFp; DateTime changed = DateTime.MinValue; bool scanning, busy, forced, exiting, trayTold, showLog; int ticks;
         string found; bool foundOld; readonly HashSet<string> ignored = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         DateTime closeAsked = DateTime.MinValue, started; string buildFp;
-        Process sharing; DateTime sharedFrom;   // the project's Share Game.bat, in its own window
+        Process sharing; bool sharingGame; DateTime sharedFrom;   // the project's Share Game.bat, in its own window
         bool gone; int asking;              // the project's files were deleted; a message box is waiting for an answer
 
         static Label Style(Label l, float pt, Color c, bool bold) { l.Font = Ui.F(pt, bold ? FontStyle.Bold : FontStyle.Regular); l.ForeColor = c; l.AutoSize = false; l.Dock = DockStyle.Fill; l.AutoEllipsis = true; l.UseMnemonic = false; l.Margin = Padding.Empty; l.TextAlign = ContentAlignment.MiddleLeft; return l; }
@@ -175,7 +175,7 @@ namespace PitCrew
             ClientSize = new Size(Math.Min(Ui.S(860), area.Width - 40), Math.Min(Ui.S(744), area.Height - 60)); MinimumSize = new Size(Math.Min(Ui.S(850), area.Width), Math.Min(Ui.S(600), area.Height)); StartPosition = FormStartPosition.CenterScreen;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { Icon = SystemIcons.Application; }
 
-            choose = new Btn("Choose project", false, ChooseMenu); compile = new Btn("Compile now", true, CompileOrStop); open = new Btn("Open in Unreal", false, OpenUnreal); share = new Btn("Share game", false, ShareGame);
+            choose = new Btn("Choose project", false, ChooseMenu); compile = new Btn("Compile now", true, CompileOrStop); open = new Btn("Open in Unreal", false, OpenUnreal); share = new Btn("Share game", false, ShareGame); play = new Btn("Play game", false, () => Batch(PlayBat)); history = new Btn("History", false, History);
             send = new Btn("Send to Claude", true, SendToClaude); copy = new Btn("Copy errors", false, () => CopyErrors()); browse = new Btn("Browse...", false, Browse); paste = new Btn("Paste", false, () => PasteFiles(true));
             undo = new Btn("Undo last update", false, Undo); tabErr = new Btn("Problems", false, () => Tab(false)); tabLog = new Btn("Full log", false, () => Tab(true));
 
@@ -193,14 +193,14 @@ namespace PitCrew
             tree.Dock = DockStyle.Fill; tree.Margin = new Padding(0, Ui.S(6), 0, Ui.S(12));
             var st = Table(8, 46, 0, 18, 46); st.Controls.Add(Style(head, 20, Ui.Text, true), 0, 1); st.Controls.Add(Style(info, 10, Ui.Dim, false), 0, 2); info.TextAlign = ContentAlignment.TopLeft; info.AutoEllipsis = false; info.Padding = new Padding(Ui.S(3), 0, 0, 0);
             bar.Dock = DockStyle.Top; bar.Height = Ui.S(5); bar.Margin = new Padding(Ui.S(3), Ui.S(4), 0, 0); st.Controls.Add(bar, 0, 3);
-            st.Controls.Add(Flow(compile, open, share, send, copy), 0, 4); mid.Controls.Add(tree, 0, 0); mid.Controls.Add(st, 1, 0);
+            st.Controls.Add(Flow(compile, play, open, share, send, copy), 0, 4); mid.Controls.Add(tree, 0, 0); mid.Controls.Add(st, 1, 0);
             // drop area
             drop.Dock = DockStyle.Fill; drop.Margin = new Padding(0, 0, 0, Ui.S(8));
             var dt = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Color.Transparent, Padding = new Padding(Ui.S(16), Ui.S(15), Ui.S(8), 0) }; dt.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); dt.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             Style(dropText, 10, Ui.Text, false); dropText.Dock = DockStyle.Top; dropText.Height = Ui.S(34);
             var df = Flow(browse, paste); df.Dock = DockStyle.None; df.AutoSize = true; dt.Controls.Add(dropText, 0, 0); dt.Controls.Add(df, 1, 0); drop.Controls.Add(dt);
             // results
-            var tabs = Flow(tabErr, tabLog, undo); tabs.Padding = new Padding(0, Ui.S(3), 0, 0);
+            var tabs = Flow(tabErr, tabLog, history, undo); tabs.Padding = new Padding(0, Ui.S(3), 0, 0);
             var box = new Panel { Dock = DockStyle.Fill, BackColor = Ui.Panel, Margin = Padding.Empty, Padding = new Padding(Ui.S(2)) };
             errors.Dock = DockStyle.Fill; log.Dock = DockStyle.Fill; log.Multiline = true; log.ReadOnly = true; log.WordWrap = false; log.ScrollBars = ScrollBars.Both; log.BorderStyle = BorderStyle.None; log.BackColor = Ui.Panel; log.ForeColor = Ui.Dim; log.Font = new Font("Consolas", 9f); log.MaxLength = int.MaxValue; log.Visible = false;
             Style(empty, 10, Ui.Dim, false); empty.TextAlign = ContentAlignment.MiddleCenter; empty.BackColor = Ui.Panel;
@@ -214,6 +214,7 @@ namespace PitCrew
                 Opt("Add \"compiled\" to the name when done", "mark", true, null),
                 Opt("Open Unreal when done", "openAfter", false, null), Opt("Also check Blueprints", "blueprints", false, null),
                 Opt("Start with Windows", "startup", false, StartWithWindows), Opt("Add to right-click \"Send to\"", "sendto", false, SendTo),
+                Opt("Play a sound when done", "sound", true, on => { if (on) Sound.Play(true); }),
                 Opt("Keep a log for Claude", "log", true, on => { if (!on) Log.Write("Log turned off"); Log.On = on; }) });
             var fold = new Btn("Folders to scan...", false, PickFolders); fold.Height = Ui.S(28); opts.Controls.Add(fold);
             root.Controls.Add(top, 0, 0); root.Controls.Add(mid, 0, 1); root.Controls.Add(drop, 0, 2); root.Controls.Add(tabs, 0, 3); root.Controls.Add(box, 0, 4); root.Controls.Add(opts, 0, 5);
@@ -286,7 +287,7 @@ namespace PitCrew
             bool ready = p != null && !busy && !gone && sharing == null, building = builder != null;
             compile.Text = building ? "Stop" : "Compile now"; compile.Enabled = building || ready; choose.Enabled = !busy && !building && sharing == null; browse.Enabled = paste.Enabled = choose.Enabled && !gone;
             share.Visible = p != null && File.Exists(ShareBat); share.Enabled = ready && !building; open.Enabled = ready && !building; send.Visible = copy.Visible = last != null && !last.Ok && !last.Stopped && !building;
-            undo.Visible = p != null && Intake.LastBackup(p) != null; undo.Enabled = ready && !building; bar.Visible = building; compile.Main = !send.Visible; compile.Invalidate(); where.Visible = p != null && set["chat|" + p.File] != "";
+            play.Visible = p != null && File.Exists(PlayBat) && !send.Visible; play.Enabled = ready && !building; history.Visible = p != null; history.Enabled = ready && !building; undo.Visible = p != null && Intake.LastBackup(p) != null; undo.Enabled = ready && !building; bar.Visible = building; compile.Main = !send.Visible; compile.Invalidate(); where.Visible = p != null && set["chat|" + p.File] != "";
         }
 
         void ShowDrop()
@@ -509,30 +510,37 @@ namespace PitCrew
             builder = null; last = r; if (exiting) return;
             Flush(); Log.Write("Compile finished: " + (r.Ok ? "worked" : r.Stopped ? "stopped" : "failed") + " after " + Since(r.Took) + (r.Help == "" ? "" : ". " + r.Help) + string.Concat(r.Problems.Select(x => "\n" + x.File + " line " + x.Line + " " + x.Code + " " + x.Text).ToArray()));
             foreach (var e in r.Problems) errors.Items.Add(e);
-            if (r.Ok) { set["built|" + q.File] = buildFp; failedFp = null; Say(Light.Green, "Ready to run", "Compiled in " + Since(r.Took) + ". Watching for changes."); System.Media.SystemSounds.Asterisk.Play(); Notify(q.Name + " is ready", "Compiled in " + Since(r.Took) + ".", ToolTipIcon.Info); }
-            else { failedFp = buildFp; Failed(); if (!r.Stopped) { System.Media.SystemSounds.Hand.Play(); Notify(q.Name + " didn't compile", head.Text + ". Click to see.", ToolTipIcon.Error); } }
+            Remember(q, (r.Ok ? "Compiled" : r.Stopped ? "Stopped" : "Failed, " + r.Problems.Count + " problem(s)") + " after " + Since(r.Took));
+            if (r.Ok) { set["built|" + q.File] = buildFp; failedFp = null; Say(Light.Green, "Ready to run", "Compiled in " + Since(r.Took) + ". Watching for changes."); if (set.Flag("sound", true)) Sound.Play(true); Notify(q.Name + " is ready", "Compiled in " + Since(r.Took) + ".", ToolTipIcon.Info); }
+            else { failedFp = buildFp; Failed(); if (!r.Stopped) { if (set.Flag("sound", true)) Sound.Play(false); Notify(q.Name + " didn't compile", head.Text + ". Click to see.", ToolTipIcon.Error); } }
             Tab(r.Ok ? showLog : false); Buttons();
             if (r.Ok && set.Flag("openAfter", false)) OpenUnreal();
         }
 
         // ---- the project's own Share Game.bat
 
+        string PlayBat { get { return Path.Combine(p.Dir, "Play Game.bat"); } }
         string ShareBat { get { return Path.Combine(p.Dir, "Share Game.bat"); } }
 
         /// <summary>It asks questions of its own, so it gets a window. Nothing else is built or copied until that closes.</summary>
-        void ShareGame()
+        void ShareGame() { if (p != null) Batch(ShareBat); }
+
+        /// <summary>Play Game.bat and Share Game.bat both build, so only one thing runs at a time.</summary>
+        void Batch(string bat)
         {
-            if (p == null || busy || builder != null || sharing != null || Missing() || !File.Exists(ShareBat)) return;
-            try { sharedFrom = DateTime.UtcNow; sharing = Process.Start(new ProcessStartInfo(ShareBat) { UseShellExecute = true, WorkingDirectory = p.Dir }); }
-            catch (Exception x) { Warn("Share Game.bat didn't start.\n\n" + x.Message); return; }
+            if (p == null || busy || builder != null || sharing != null || Missing() || !File.Exists(bat)) return;
+            string name = Path.GetFileNameWithoutExtension(bat); bool share = bat == ShareBat;
+            try { sharedFrom = DateTime.UtcNow; sharing = Process.Start(new ProcessStartInfo(bat) { UseShellExecute = true, WorkingDirectory = p.Dir }); }
+            catch (Exception x) { Warn(name + ".bat didn't start.\n\n" + x.Message); return; }
             if (sharing == null) return;
-            Log.Write("Started " + ShareBat);
-            Say(Light.Staged, "Sharing your game", "Answer any questions in the Share Game window. Compiling waits until you close it."); Buttons();
+            sharingGame = share; Log.Write("Started " + bat);
+            Say(Light.Staged, share ? "Sharing your game" : "Starting your game", "Answer any questions in the " + name + " window. Compiling waits until it closes."); Buttons();
         }
 
         void Shared()
         {
             sharing.Dispose(); sharing = null; fp = null;
+            if (!sharingGame) { Log.Write("Play Game window closed"); last = null; errors.Items.Clear(); Tab(showLog); Say(Light.Staged, "Checking your files", ""); Buttons(); return; }
             var made = new FileInfo(Path.Combine(p.Dir, "Saved", "Share", "latest.json"));
             bool packed = made.Exists && made.LastWriteTimeUtc >= sharedFrom.AddSeconds(-2);
             Log.Write("Share Game closed, " + (packed ? "a new game was packed" : "nothing new was packed"));
@@ -560,16 +568,22 @@ namespace PitCrew
 
         bool CopyErrors()
         {
-            try { Clipboard.SetText(Builder.Report(p, Engine.Version(engine), last)); }
+            try { Clipboard.SetText(FullReport()); }
             catch (ExternalException) { Warn("Another program is using the clipboard. Try again in a moment."); return false; }
             copy.Text = "Copied"; var t = new System.Windows.Forms.Timer { Interval = 2500 }; t.Tick += (s, e) => { copy.Text = "Copy errors"; t.Dispose(); }; t.Start(); return true;
+        }
+
+        string FullReport()
+        {
+            string r = Builder.Report(p, Engine.Version(engine), last), t = Log.Tail(30);
+            return t == "" ? r : r + "\r\nWhat Pit Crew did before this:\r\n" + t + "\r\n";
         }
 
         void SendToClaude()
         {
             if (last == null || last.Ok || set["chat|" + p.File] == "" && !PickChat()) return;
             if (!CopyErrors()) return;                  // always on the clipboard too, in case the page opens empty
-            bool filled; string link = Builder.ClaudeLink(set["chat|" + p.File], Builder.Report(p, Engine.Version(engine), last), set.Flag("claudeApp", false) && HasClaudeApp(), out filled);
+            bool filled; string link = Builder.ClaudeLink(set["chat|" + p.File], FullReport(), set.Flag("claudeApp", false) && HasClaudeApp(), out filled);
             try { Process.Start(new ProcessStartInfo(link) { UseShellExecute = true }); }
             catch (Exception x) { Warn("Claude couldn't be opened.\n\n" + x.Message + "\n\nThe errors are copied, so you can paste them into Claude yourself."); return; }
             string how = filled ? "The errors are filled in. Press Enter to send them. If the box is empty, press Ctrl+V first." : "Click the message box, press Ctrl+V, then Enter.";
@@ -639,6 +653,11 @@ namespace PitCrew
                 // nobody may be at the PC, so nothing here opens a question
                 if (err != null) { lock (ignored) foreach (var f in paths) ignored.Add(f); Finish(plan); tray.ShowBalloonTip(8000, "Couldn't add " + Path.GetFileName(paths[0]), err, ToolTipIcon.Warning); return; }
                 plan.AskSwitch = null; if (plan.Nothing) { Finish(plan); Seen(paths, q); return; }
+                if (plan.Removes.Count > ManyRemoved)
+                {
+                    lock (ignored) foreach (var f in paths) ignored.Add(f); Finish(plan);
+                    Notify("Not added by itself: " + Path.GetFileName(paths[0]), "It would remove " + N(plan.Removes.Count) + ". Drop it on Pit Crew to check it first.", ToolTipIcon.Warning); return;
+                }
                 Do(plan, paths, q); return;
             }
             if (plan != null && plan.AskSwitch != null)
@@ -660,7 +679,8 @@ namespace PitCrew
             if (rep > 0) parts.Add("replace " + N(rep)); if (add > 0) parts.Add("add " + N(add)); if (gone > 0) parts.Add("remove " + N(gone) + " that the new version no longer has");
             string list = parts.Count == 1 ? parts[0] : string.Join(", ", parts.Take(parts.Count - 1).ToArray()) + " and " + parts.Last();
             string names = plan.Copies.Count + gone <= 6 ? "\n\n" + string.Join("\n", plan.Copies.Select(c => Sys.Rel(q.Dir, c.To)).Concat(plan.Removes.Select(r => Sys.Rel(q.Dir, r) + " (remove)")).ToArray()) : "";
-            if (!zip && !Ask("Add " + plan.What + " to " + q.Name + "?\n\nThis will " + list + "." + names + "\n\nThe old files are backed up, so you can undo it. Your Saved folder isn't touched.")) { Finish(plan); return; }
+            if (gone > ManyRemoved) names = "\n\nRemoved:\n" + string.Join("\n", plan.Removes.Take(12).Select(r => Sys.Rel(q.Dir, r)).ToArray()) + (gone > 12 ? "\n...and " + (gone - 12) + " more" : "");
+            if ((!zip || gone > ManyRemoved) && !Ask("Add " + plan.What + " to " + q.Name + "?\n\nThis will " + list + "." + names + "\n\nThe old files are backed up, so you can undo it. Your Saved folder isn't touched.")) { Finish(plan); return; }
             if (Engine.IsRunning())
             {
                 if (!CloseUnreal("Unreal has to be closed before its files can be replaced.")) { Finish(plan); return; }
@@ -675,6 +695,7 @@ namespace PitCrew
             }
             Do(plan, paths, q);
         }
+        const int ManyRemoved = 5;          // more than this and Pit Crew asks, even for a zip
         static string N(int n) { return n == 1 ? "1 file" : n + " files"; }
         void Info(string m) { Box(m, MessageBoxButtons.OK, MessageBoxIcon.Information); }
 
@@ -705,13 +726,53 @@ namespace PitCrew
             Buttons();
         }
 
-        void Undo()
+        void Undo() { Undo(1); }
+
+        /// <summary>Takes back the newest updates, one at a time from the latest, so older ones land on the files they replaced.</summary>
+        void Undo(int count)
         {
-            string b = p == null ? null : Intake.LastBackup(p); if (b == null) return;
-            if (Engine.IsRunning()) { Warn("Close Unreal first, then press Undo last update."); return; }
-            if (!Ask("Put back the files from before the last update?\n\nAny changes made to those same files since then are lost.")) return;
-            busy = true; Buttons(); var q = p; set["mark|" + q.File] = "";
-            ThreadPool.QueueUserWorkItem(_ => { string err = null; try { Intake.Restore(b, q); } catch (Exception x) { err = x.Message; } Post(() => { Finish(null); if (err != null) Warn("Not every file could be put back. The backup is still there, so you can try again.\n\n" + err); }); });
+            var list = p == null ? new string[0] : Intake.Backups(p).Take(count).ToArray(); if (list.Length == 0 || busy || builder != null || sharing != null) return;
+            if (Engine.IsRunning()) { Warn("Close Unreal first, then undo."); return; }
+            if (!Ask("Put back the files from before " + (list.Length == 1 ? "the last update?" : "the last " + list.Length + " updates?") + "\n\nAny changes made to those same files since then are lost.")) return;
+            busy = true; Buttons(); var q = p; set["mark|" + q.File] = ""; Log.Write("Undoing " + list.Length + " update(s)");
+            ThreadPool.QueueUserWorkItem(_ => { string err = null; try { foreach (var b in list) Intake.Restore(b, q); } catch (Exception x) { err = x.Message; } Post(() => { Finish(null); if (err != null) Warn("Not every file could be put back. The backup is still there, so you can try again.\n\n" + err); }); });
+        }
+
+        // ---- history
+
+        static string HistoryFile { get { return Path.Combine(Sys.Home, "history.txt"); } }
+
+        void Remember(Project q, string what)
+        {
+            try
+            {
+                var l = File.Exists(HistoryFile) ? File.ReadAllLines(HistoryFile).ToList() : new List<string>();
+                l.Add(q.File + "\t" + DateTime.Now.ToString("g") + "  " + what);
+                File.WriteAllLines(HistoryFile, l.Skip(Math.Max(0, l.Count - 200)).ToArray());
+            }
+            catch (Exception) { }
+        }
+
+        void History()
+        {
+            if (p == null) return;
+            int count = 0;
+            using (var w = new Form { Text = "History of " + p.Name, BackColor = Ui.Back, ForeColor = Ui.Text, Font = Font, AutoScaleMode = AutoScaleMode.None, ClientSize = new Size(Ui.S(600), Ui.S(470)), StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.FixedDialog })
+            {
+                Func<ListBox> make = () => new ListBox { Dock = DockStyle.Fill, BackColor = Ui.Panel, ForeColor = Ui.Text, BorderStyle = BorderStyle.None, Font = Ui.F(10), IntegralHeight = false, HorizontalScrollbar = true };
+                var added = make(); var built = make();
+                string[] backups = new string[0];
+                try { backups = Intake.Backups(p); foreach (var b in backups) added.Items.Add(Intake.Describe(b)); } catch (Exception x) { added.Items.Add(x.Message); }
+                try { if (File.Exists(HistoryFile)) foreach (var l in File.ReadAllLines(HistoryFile).Reverse()) if (l.StartsWith(p.File + "\t", StringComparison.OrdinalIgnoreCase)) built.Items.Add(l.Substring(p.File.Length + 1)); } catch (IOException) { }
+                var h1 = Style(new Label(), 10, Ui.Dim, false); h1.Text = "Files added (pick how far back to undo)";
+                var h2 = Style(new Label(), 10, Ui.Dim, false); h2.Text = "Compiles";
+                var back = new Btn("Undo back to here", true, () => { if (added.SelectedIndex < 0 || added.SelectedIndex >= backups.Length) return; count = added.SelectedIndex + 1; w.DialogResult = DialogResult.OK; });
+                var no = new Btn("Close", false, () => w.DialogResult = DialogResult.Cancel);
+                var t = Table(26, 0, 26, 0, 40); t.RowStyles[1] = new RowStyle(SizeType.Percent, 50); t.RowStyles[3] = new RowStyle(SizeType.Percent, 50); t.Padding = new Padding(Ui.S(16), Ui.S(12), Ui.S(16), Ui.S(12));
+                t.Controls.Add(h1, 0, 0); t.Controls.Add(added, 0, 1); t.Controls.Add(h2, 0, 2); t.Controls.Add(built, 0, 3); t.Controls.Add(Flow(back, no), 0, 4); w.Controls.Add(t); w.CancelButton = no;
+                w.ShowDialog(this);
+            }
+            if (count > 0) Undo(count);
         }
 
         static string[] Dropped(DragEventArgs e) { return e.Data.GetDataPresent(DataFormats.FileDrop) ? e.Data.GetData(DataFormats.FileDrop) as string[] : null; }

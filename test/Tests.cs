@@ -73,6 +73,8 @@ static class Tests {
     W(t+"/block/Data","a file"); Sys.Home=null; Ok(!Sys.FindHome(t+"/block",t+"/old")&&Sys.Home==t+"/old","falls back when the folder can't be written");
     if(Sys.Windows){ string real=Path.GetFullPath(g+"/Game.uproject"); Ok(Sys.OnThisDrive("Q"+real.Substring(1),t)==real,"drive letter changed"); }
     SignInTests(t);
+    Ok(Sound.Wave(523,659).Length==44+2*2*(22050*16/100),"sound is a whole wave file");
+    Log.File=t+"/tail.txt"; Log.Write("Compile started"); Log.Write("Unreal says:\nnoise"); var tl=Log.Tail(5); Ok(tl.Contains("Compile started")&&!tl.Contains("noise"),"report gets the app's steps, not the noise");
     Log.File=t+"/Give to Claude.txt"; Log.Limit=2000; Log.Write("one\ntwo"); Ok(File.ReadAllText(Log.File).Contains("one\r\n    two"),"log written");
     for(int i=0;i<100;i++)Log.Write("line "+i); var lg=File.ReadAllText(Log.File); Ok(lg.Length<3000&&lg.Contains("line 99")&&lg.Contains("older entries removed"),"log stays small, newest kept");
     Directory.Delete(t,true); Console.WriteLine(bad+" failed"); return bad; } }

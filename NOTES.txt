@@ -1,1 +1,1 @@
-Pit Crew keeps a record of what it does in "Give to Claude.txt" in your Documents folder, and you can switch it off.
+Play game button, History with undo back to any recent update, different sounds for worked and failed, Send to Claude includes what the app just did, and it asks before a zip removes more than 5 files.
