@@ -8,7 +8,7 @@ namespace PitCrew
 {
     static class LastGood
     {
-        static string Dir(Project p) { return Path.Combine(Sys.Home, "Good", Path.GetFileName(Intake.Store(p))); }
+        public static string Dir(Project p, string kind = "Good") { return Path.Combine(Sys.Home, kind, Path.GetFileName(Intake.Store(p))); }
 
         /// <summary>The project file, its code and settings, and the same of its plugins. Game content is too big to copy and isn't touched.</summary>
         static IEnumerable<string> Files(string root)
@@ -27,9 +27,9 @@ namespace PitCrew
 
         public static bool Has(Project p) { return Directory.Exists(Dir(p)); }
 
-        public static void Save(Project p)
+        public static void Save(Project p, string kind = "Good")
         {
-            string to = Dir(p), tmp = to + ".new";
+            string to = Dir(p, kind), tmp = to + ".new";
             if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
             Directory.CreateDirectory(tmp);
             foreach (var f in Files(p.Dir).ToArray()) { string at = Path.Combine(tmp, Sys.Rel(p.Dir, f)); Directory.CreateDirectory(Path.GetDirectoryName(at)); File.Copy(f, at, true); }

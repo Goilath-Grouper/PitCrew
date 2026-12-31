@@ -113,8 +113,65 @@ Ok ([Click]::Button($script:w, 'Ask')) 'lm: ask'
 Start-Sleep 4
 Ok ([Click]::Button($script:w, 'Apply fix')) 'lm: apply'
 Ok (Until 10 { $h = [Top]::FindWindow('#32770', 'Pit Crew'); if ($h -ne [IntPtr]::Zero) { [void][Click]::Button($h, 'OK') }; (Get-Content "$game\Source\Game\A.cpp") -eq 'fixed' }) 'lm: the file is replaced after confirming'
+Start-Sleep 8
+# the same by itself, once that is switched on
+Ok ([Click]::Button($p.MainWindowHandle, 'LM Studio...')) 'lm: settings button'
+$script:w = [IntPtr]::Zero
+Ok (Until 10 { $script:w = [Top]::FindWindow([NullString]::Value, 'LM Studio'); $script:w -ne [IntPtr]::Zero }) 'lm: settings open'
+Start-Sleep 2
+try { $r = New-Object W+R; [void][W]::GetWindowRect($script:w, [ref]$r); $b = New-Object Drawing.Bitmap ($r.r - $r.l), ($r.b - $r.t); $g = [Drawing.Graphics]::FromImage($b); $h = $g.GetHdc(); [void][W]::PrintWindow($script:w, $h, 2); $g.ReleaseHdc($h); $b.Save("$PWD\out\lm.png"); Write-Host "PICLM $([Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\out\lm.png")))" } catch { Write-Host "No picture: $_" }
+Ok ([Click]::Button($script:w, 'Fix failed compiles by itself (up to 3 tries, then your files go back)')) 'lm: fixing by itself switched on'
+Start-Sleep 1
+[void][Click]::Button($script:w, 'Close')
+Start-Sleep 2
+'BROKEN' | Set-Content "$game\Source\Game\A.cpp"
+Ok (Until 60 { (Get-Content "$game\Source\Game\A.cpp") -eq 'fixed' }) 'lm: fixes a failed compile by itself'
+Start-Sleep 12
 Stop-Job $lm; Remove-Job $lm
 Start-Sleep 5
+# the Claude app, using Pit Crew through the bridge
+New-Item -ItemType Directory -Force "$env:APPDATA\Claude" | Out-Null
+'{"mcpServers":{"other":{"command":"x"}}}' | Set-Content "$env:APPDATA\Claude\claude_desktop_config.json"
+$p.Refresh()
+Ok ([Click]::Button($p.MainWindowHandle, 'Claude...')) 'claude: button is there'
+$script:w = [IntPtr]::Zero
+Ok (Until 10 { $script:w = [Top]::FindWindow([NullString]::Value, 'Claude'); $script:w -ne [IntPtr]::Zero }) 'claude: window opens'
+Start-Sleep 1
+Ok ([Click]::Button($script:w, 'Connect')) 'claude: connect'
+Start-Sleep 3
+try { $r = New-Object W+R; [void][W]::GetWindowRect($script:w, [ref]$r); $b = New-Object Drawing.Bitmap ($r.r - $r.l), ($r.b - $r.t); $g = [Drawing.Graphics]::FromImage($b); $h = $g.GetHdc(); [void][W]::PrintWindow($script:w, $h, 2); $g.ReleaseHdc($h); $b.Save("$PWD\out\cl.png"); Write-Host "PICCL $([Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\out\cl.png")))" } catch { Write-Host "No picture: $_" }
+[void][Click]::Button($script:w, 'Close')
+Start-Sleep 2
+$cfg = Get-Content "$env:APPDATA\Claude\claude_desktop_config.json" -Raw | ConvertFrom-Json
+$mine = $cfg.mcpServers.'pit-crew'
+Ok ($mine -and $cfg.mcpServers.other -and (Test-Path $mine.command)) 'claude: added to its settings, the rest kept'
+$si = New-Object Diagnostics.ProcessStartInfo $mine.command, "--mcp `"$($mine.args[1])`""; $si.UseShellExecute = $false; $si.RedirectStandardInput = $true; $si.RedirectStandardOutput = $true
+$br = [Diagnostics.Process]::Start($si); $script:id = 0
+function Rpc($method, $params) { $script:id++; $br.StandardInput.WriteLine((@{ jsonrpc = '2.0'; id = $script:id; method = $method; params = $params } | ConvertTo-Json -Depth 8 -Compress)); $br.StandardInput.Flush(); $t = $br.StandardOutput.ReadLineAsync(); if ($t.Wait(90000)) { $t.Result | ConvertFrom-Json } else { Write-Host "     no answer to $method" } }
+function Use($tool, $a = @{}) { $r = (Rpc 'tools/call' @{ name = $tool; arguments = $a }).result; Write-Host "     $tool`: $(($r.content[0].text -replace '\s+', ' ') -replace '^(.{300}).*', '$1')"; $r }
+Ok ((Rpc 'initialize' @{ protocolVersion = '2025-06-18' }).result.serverInfo.name -eq 'pit-crew') 'claude: bridge says hello'
+Ok ((Rpc 'tools/list' @{}).result.tools.Count -ge 12) 'claude: sees the tools'
+Ok ((Use 'status').content[0].text -match 'Project 1: Game') 'claude: sees the project'
+Ok ((Use 'read_file' @{ path = 'Source/Game/A.cpp' }).content[0].text -match 'fixed') 'claude: reads code'
+Ok ((Use 'read_file' @{ path = '../../Data/settings.txt' }).isError) 'claude: nothing outside the project'
+Ok (!(Use 'change_file' @{ path = 'Source/Game/A.cpp'; content = "BROKEN`r`n" }).isError) 'claude: changes code'
+Ok (!(Use 'compile').isError) 'claude: compiles'
+Ok ((Use 'wait').content[0].text -match 'C2065') 'claude: gets the errors'
+Ok (!(Use 'change_file' @{ path = 'Source/Game/A.cpp'; old_text = 'BROKEN'; new_text = 'fixed' }).isError) 'claude: fixes them'
+[void](Use 'compile'); $st = (Use 'wait').content[0].text
+Ok ($st -match 'Ready to run' -and $st -notmatch 'C2065') 'claude: it compiles again'
+'param([switch]$NoAsk)' | Set-Content "$game\Updater\Share.ps1"
+Ok ((Use 'package_game' @{ version = '1.0.0'; notes = 'x' }).isError) 'claude: an old version number is refused'
+Ok (!(Use 'package_game' @{ version = '3.1.0'; notes = 'New car' }).isError) 'claude: packs the game'
+Ok ((Use 'wait').content[0].text -match 'Game packed' -and (Get-Content "$game\Version.txt") -eq '3.1.0' -and (Get-Content "$game\NOTES.txt") -eq 'New car') 'claude: with its version and notes'
+Ok ((Use 'post_to_players').isError) 'claude: no posting without the sign-in'
+Ok (!(Use 'undo_last_change').isError -and (Get-Content "$game\Source\Game\A.cpp") -eq 'BROKEN') 'claude: undo'
+[void](Use 'change_file' @{ path = 'Source/Game/A.cpp'; content = "fixed`r`n" }); [void](Use 'compile'); [void](Use 'wait')
+# a phone build that fails says why
+"@echo off`r`necho ERROR: Platform Android is not a valid platform to build.`r`nexit /b 5" | Set-Content "C:\UE_9.8\Engine\Build\BatchFiles\RunUAT.bat"
+[void](Use 'build_phone_apk'); Ok ((Use 'wait').content[0].text -match 'phone build failed.*Android tools') 'claude: hears why a phone build failed'
+$br.StandardInput.Close(); Ok ($br.WaitForExit(10000)) 'claude: the bridge ends with Claude'
+Ok (!(Test-Path "$port\Data\crash.txt")) 'claude: no crashes'
 # delete the project while the app is open: it must wait quietly, not stack error boxes
 Add-Type 'using System;using System.Text;using System.Runtime.InteropServices;public class Wins{delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool EnumWindows(P p,IntPtr l);[DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);[DllImport("user32.dll")]static extern int GetWindowThreadProcessId(IntPtr h,out int id);[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr h,StringBuilder s,int n);public static int Boxes(int pid){int c=0;EnumWindows((h,l)=>{int id;GetWindowThreadProcessId(h,out id);var s=new StringBuilder(64);GetClassName(h,s,64);if(id==pid&&IsWindowVisible(h)&&s.ToString()=="#32770")c++;return true;},IntPtr.Zero);return c;}}'
 Start-Sleep 3

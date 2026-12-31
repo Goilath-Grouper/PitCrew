@@ -48,8 +48,18 @@ WEB VERSION
   such as QuarterMileLadder-Web.zip. It needs index.html inside. Post to players sends it along.
 
 LM STUDIO
-  In LM Studio, load a coding model and start the server (Developer tab). After a failed compile,
-  press LM Studio fix, then Ask. Read the answer, then Apply fix. Undo puts the old files back.
+  In LM Studio, load a coding model and start the server (Developer tab). LM Studio... has the settings.
+  LM Studio fix: after something fails, press it, then Ask. Read the answer, then Apply fix.
+  Fix failed compiles by itself: up to 3 tries. If none works, your files go back as they were.
+  Check code I drop in: warns before the files go in. It can be wrong.
+  Draft with LM Studio: writes the patch notes when you press Share game.
+  Ask about your project: type a question in the LM Studio window.
+
+CLAUDE
+  Press Claude..., then Connect. Quit the Claude app completely and open it again.
+  Claude can then read and change your code, compile, pack the game, build the APK and post it.
+  Pit Crew asks you before anything is posted, unless you tick the box that lets Claude post by itself.
+  Changes Claude makes are backed up. Undo last update puts them back.
 
 IF IT DOESN'T COMPILE
   Press Send to Claude. The first time, paste the link to your project's Claude chat.

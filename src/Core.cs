@@ -260,7 +260,7 @@ namespace PitCrew
         public override string ToString() { return (File == "" ? "" : File + (Line > 0 ? "(" + Line + ")" : "") + ": ") + (Code == "" ? "" : Code + ": ") + Text; }
     }
 
-    class Result { public bool Ok, Stopped; public string Help = ""; public TimeSpan Took; public List<Problem> Problems = new List<Problem>(); public string Log; public bool UpToDate; }
+    class Result { public bool Ok, Stopped; public string Help = "", What = ""; public TimeSpan Took; public List<Problem> Problems = new List<Problem>(); public string Log; public bool UpToDate; }
 
     class Builder
     {
@@ -292,6 +292,20 @@ namespace PitCrew
                 string dir = Path.Combine(Sys.Home, "Logs"); Directory.CreateDirectory(dir);
                 r.Log = Path.Combine(dir, p.Name + "-last.log");
                 File.WriteAllLines(r.Log, lines.ToArray());
+            }
+            return r;
+        }
+
+        /// <summary>Runs Unreal's packaging tool for a phone, reading what it says the same way.</summary>
+        public Result RunPhone(string uat, string args)
+        {
+            var sw = Stopwatch.StartNew(); var r = new Result { What = "phone build" };
+            int code = Exec(Batch(uat, args)); r.Took = sw.Elapsed; r.Stopped = stop;
+            lock (lines)
+            {
+                r.Ok = code == 0 && !stop; if (!r.Ok) { r.Problems = Parse(lines); r.Help = Explain(lines); }
+                string dir = Path.Combine(Sys.Home, "Logs"); Directory.CreateDirectory(dir);
+                r.Log = Path.Combine(dir, p.Name + "-phone.log"); File.WriteAllLines(r.Log, lines.ToArray());
             }
             return r;
         }
@@ -361,7 +375,7 @@ namespace PitCrew
         /// <summary>Everything Claude needs to fix a failed compile: the errors, and the code around each one.</summary>
         public static string Report(Project p, string engine, Result r)
         {
-            var sb = new StringBuilder("My Unreal project " + p.Name + " didn't compile (Unreal " + engine + "). Can you fix it?\r\n");
+            var sb = new StringBuilder("My Unreal project " + p.Name + " " + (r.What == "" ? "didn't compile" : "failed at the " + r.What) + " (Unreal " + engine + "). Can you fix it?\r\n");
             Func<string, string> shorter = s => Regex.Replace(s, Regex.Escape(p.Dir).Replace(@"\\", @"[\\/]") + @"[\\/]", "", RegexOptions.IgnoreCase);
             if (r.Problems.Count == 0)
             {
@@ -412,6 +426,7 @@ namespace PitCrew
         {
             string all = string.Join("\n", lines.ToArray());
             Func<string, bool> has = s => Regex.IsMatch(all, s, RegexOptions.IgnoreCase);
+            if (has("Platform Android is not a valid platform|Android SDK.*(not|missing)|ANDROID_HOME|SDK for Android|NDKROOT")) return "Unreal's Android tools aren't set up. Install Android Studio, then run SetupAndroid.bat in Unreal's Engine\\Extras\\Android folder.";
             if (has("Live Coding is active")) return "Unreal is still open. Close it and compile again.";
             if (has("invalid SDK setup|not a valid platform to build|Unable to find valid.*(toolchain|compiler|Visual)|Visual Studio.*must be installed|No available.*compiler"))
                 return "Unreal can't find Visual Studio's C++ tools. Open Visual Studio Installer, press Modify, and tick \"Game development with C++\".";
@@ -436,6 +451,7 @@ namespace PitCrew
         public string Temp;                 // unpacked zip, deleted afterwards
         public string SwitchTo;             // open this project instead of copying
         public string AskSwitch;            // could be either: ask
+        public bool Check;                  // someone is at the PC, so new code can be looked over first
         public bool Unpacked;               // a whole project was unzipped into a new folder
         public bool Nothing { get { return SwitchTo == null && Copies.Count == 0 && Removes.Count == 0; } }
         public void Clean() { if (Temp != null) try { Directory.Delete(Temp, true); } catch (Exception) { } }

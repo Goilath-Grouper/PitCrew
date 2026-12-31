@@ -1,1 +1,3 @@
-LM Studio fix: after a failed compile, a model on your own PC can explain the errors and rewrite the files. You approve before anything changes.
+Claude can now use Pit Crew: press Claude... and Connect, then ask it to compile, fix errors, pack and post your game. Posting still asks you unless you turn that off.
+LM Studio can also fix failed compiles by itself, explain failed packaging and phone builds, draft your patch notes, check code you drop in, and answer questions about your project.
+Build phone APK now shows its progress in Pit Crew and can be stopped.

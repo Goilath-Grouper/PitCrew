@@ -66,29 +66,36 @@ namespace PitCrew
 
         // ---- a phone build
 
-        bool phone;
-
         void BuildPhone()
         {
             if (p == null || busy || builder != null || sharing != null || Missing() || !NeedEngine()) return;
+            if (Engine.IsRunning()) { Warn("Close Unreal first. It can't pack your game while it's open."); return; }
             string uat = Path.Combine(engine, "Engine", "Build", "BatchFiles", "RunUAT.bat");
             if (!File.Exists(uat)) { Warn("Unreal's packaging tool isn't at " + uat); return; }
-            string args = "BuildCookRun -project=\"" + p.File + "\" -platform=Android -cookflavor=ASTC -clientconfig=Development -build -cook -stage -pak -package -archive -archivedirectory=\"" + Path.Combine(p.Dir, "Saved", "Phone") + "\"";
-            try { sharedFrom = DateTime.UtcNow; sharing = Process.Start(new ProcessStartInfo(Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe", "/c \"\"" + uat + "\" " + args + " || pause\"") { UseShellExecute = true, WorkingDirectory = p.Dir }); }
-            catch (Exception x) { Warn("The phone build didn't start.\n\n" + x.Message); return; }
-            if (sharing == null) return;
-            phone = true; Log.Write("Building for Android: " + args);
-            Say(Light.Staged, "Building for your phone", "Unreal is working in its own window. The first time takes a long while. It needs Unreal's Android setup."); Buttons();
+            string args = "BuildCookRun -project=\"" + p.File + "\" -platform=Android -cookflavor=ASTC -clientconfig=Development -build -cook -stage -pak -package -archive -archivedirectory=\"" + Path.Combine(p.Dir, "Saved", "Phone") + "\" -unattended -utf8output";
+            var b = new Builder(p, engine); var q = p; var from = DateTime.UtcNow;
+            b.Line += s => { lock (pending) pending.Append(s).Append("\r\n"); };
+            b.Progress += (n, of) => Post(() => { if (of > 0) bar.Value = tree.Part = (double)n / of; });
+            errors.Items.Clear(); log.Clear(); lock (pending) pending.Clear(); last = null; bar.Value = 0; tree.Part = -1; started = DateTime.Now; builder = b;
+            Log.Write("Building for Android: " + args); Say(Light.Busy, "Building for your phone", "The first time takes a long while"); Tab(true); empty.Text = "Building. Problems show up here if there are any."; Buttons();
+            buildThread = new System.Threading.Thread(() =>
+            {
+                Result r; try { r = b.RunPhone(uat, args); } catch (Exception x) { r = new Result { What = "phone build", Help = "The phone build couldn't start. " + x.Message }; }
+                Post(() => PhoneDone(r, q, from));
+            }) { IsBackground = true }; buildThread.Start();
         }
 
-        void PhoneDone()
+        void PhoneDone(Result r, Project q, DateTime from)
         {
-            phone = false; fp = null;
-            string dir = Path.Combine(p.Dir, "Saved", "Phone");
-            bool made = Directory.Exists(dir) && Directory.GetFiles(dir, "*.apk", SearchOption.AllDirectories).Any(f => File.GetLastWriteTimeUtc(f) >= sharedFrom.AddSeconds(-2));
-            held = "*"; Buttons(); Log.Write(made ? "Phone build made" : "No phone build was made");
-            Say(made ? Light.Green : Light.Red, made ? "Phone build ready" : "No phone build was made", made ? "The APK is in Saved\\Phone." : "Unreal's window showed why. If it mentions the Android SDK, set up Android in Unreal first.");
-            if (made) { Notify(p.Name + " APK is ready", "It's in Saved\\Phone.", ToolTipIcon.Info); try { Process.Start("explorer.exe", "\"" + dir + "\""); } catch (Exception) { } }
+            builder = null; byClaude = false; if (exiting) return; Flush(); fp = null; held = "*"; tree.Part = -1; bar.Value = 0;
+            string dir = Path.Combine(q.Dir, "Saved", "Phone");
+            bool made = r.Ok && Directory.Exists(dir) && Directory.GetFiles(dir, "*.apk", SearchOption.AllDirectories).Any(f => File.GetLastWriteTimeUtc(f) >= from.AddSeconds(-2));
+            r.Ok = made; last = made ? null : r; foreach (var e in r.Problems) errors.Items.Add(e);
+            Log.Write(made ? "Phone build made" : r.Stopped ? "Phone build stopped" : "No phone build was made" + string.Concat(r.Problems.Select(x => "\n" + x).ToArray()));
+            Remember(q, (made ? "Phone APK built" : r.Stopped ? "Phone build stopped" : "Phone build failed") + " after " + Since(r.Took)); Tab(!made && r.Problems.Count > 0 ? false : showLog); Buttons();
+            if (made) Say(Light.Green, "Phone build ready", "The APK is in Saved\\Phone. It took " + Since(r.Took) + "."); else Failed();
+            if (!r.Stopped) { if (set.Flag("sound", true)) Sound.Play(made); Notify(q.Name + (made ? " APK is ready" : " APK wasn't built"), made ? "It's in Saved\\Phone." : "Click to see why.", made ? ToolTipIcon.Info : ToolTipIcon.Error); }
+            if (made) try { Process.Start("explorer.exe", "\"" + dir + "\""); } catch (Exception) { }
         }
 
         // ---- back to the code that last compiled
