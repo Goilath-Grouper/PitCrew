@@ -94,6 +94,26 @@ Start-Sleep 2
 Ok (Until 20 { [Click]::Button($p.MainWindowHandle, 'Build phone APK') }) 'phone: build pressed'
 Ok (Until 30 { Test-Path "$game\Saved\Phone\Game.apk" }) 'phone: the packaging tool ran'
 Start-Sleep 3
+# a broken compile, fixed by a stand-in for LM Studio
+$lm = Start-Job {
+  $l = New-Object Net.HttpListener; $l.Prefixes.Add('http://127.0.0.1:1234/'); $l.Start()
+  while ($true) {
+    $c = $l.GetContext()
+    $body = if ($c.Request.Url.AbsolutePath -like '*completions') { @{ choices = @(@{ finish_reason = 'stop'; message = @{ content = "x was never declared.`nFILE: Source/Game/A.cpp`n``````cpp`nfixed`n``````" } }) } } else { @{ data = @(@{ id = 'test-coder'; state = 'loaded' }) } }
+    $b = [Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Depth 6)); $c.Response.OutputStream.Write($b, 0, $b.Length); $c.Response.Close()
+  }
+}
+'BROKEN' | Set-Content "$game\Source\Game\A.cpp"
+Ok (Until 40 { $p.Refresh(); [Click]::Button($p.MainWindowHandle, 'LM Studio fix') }) 'lm: button after a failed compile'
+$script:w = [IntPtr]::Zero
+Ok (Until 10 { $script:w = [Top]::FindWindow([NullString]::Value, 'Fix with LM Studio'); $script:w -ne [IntPtr]::Zero }) 'lm: window opens'
+Start-Sleep 4
+Ok ([Click]::Button($script:w, 'Ask')) 'lm: ask'
+Start-Sleep 4
+Ok ([Click]::Button($script:w, 'Apply fix')) 'lm: apply'
+Ok (Until 10 { $h = [Top]::FindWindow('#32770', 'Pit Crew'); if ($h -ne [IntPtr]::Zero) { [void][Click]::Button($h, 'OK') }; (Get-Content "$game\Source\Game\A.cpp") -eq 'fixed' }) 'lm: the file is replaced after confirming'
+Stop-Job $lm; Remove-Job $lm
+Start-Sleep 5
 # delete the project while the app is open: it must wait quietly, not stack error boxes
 Add-Type 'using System;using System.Text;using System.Runtime.InteropServices;public class Wins{delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool EnumWindows(P p,IntPtr l);[DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);[DllImport("user32.dll")]static extern int GetWindowThreadProcessId(IntPtr h,out int id);[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr h,StringBuilder s,int n);public static int Boxes(int pid){int c=0;EnumWindows((h,l)=>{int id;GetWindowThreadProcessId(h,out id);var s=new StringBuilder(64);GetClassName(h,s,64);if(id==pid&&IsWindowVisible(h)&&s.ToString()=="#32770")c++;return true;},IntPtr.Zero);return c;}}'
 Start-Sleep 3

@@ -8,7 +8,7 @@ $common += 'mscorlib', 'System', 'System.Core', 'System.Drawing', 'System.Window
 New-Item -ItemType Directory -Force out | Out-Null
 & $csc @common /target:winexe /out:out\PitCrew.exe /win32icon:src\app.ico /win32manifest:src\app.manifest (Get-Item src\*.cs)
 if ($LASTEXITCODE) { throw 'Pit Crew did not build.' }
-& $csc @common /target:exe /out:out\Tests.exe src\Core.cs src\Updater.cs src\GitHub.cs src\Poster.cs src\Itch.cs src\Plugins.cs src\LastGood.cs src\WebBuild.cs src\Log.cs src\Sound.cs src\Version.cs test\Tests.cs
+& $csc @common /target:exe /out:out\Tests.exe src\Core.cs src\Updater.cs src\GitHub.cs src\Poster.cs src\Itch.cs src\Plugins.cs src\LastGood.cs src\WebBuild.cs src\LmStudio.cs src\Log.cs src\Sound.cs src\Version.cs test\Tests.cs
 if ($LASTEXITCODE) { throw 'The tests did not build.' }
 $v = [Reflection.AssemblyName]::GetAssemblyName("$PWD\out\PitCrew.exe").Version.ToString(3)
 $json = [ordered]@{ version = $v; size = (Get-Item out\PitCrew.exe).Length; sha256 = (Get-FileHash out\PitCrew.exe).Hash.ToLower(); notes = (Get-Content NOTES.txt -Raw).Trim() } | ConvertTo-Json

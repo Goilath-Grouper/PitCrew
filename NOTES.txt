@@ -1,1 +1,1 @@
-Posting now finds the web version zip and puts it on GitHub next to the Windows game, and on itch.io.
+LM Studio fix: after a failed compile, a model on your own PC can explain the errors and rewrite the files. You approve before anything changes.

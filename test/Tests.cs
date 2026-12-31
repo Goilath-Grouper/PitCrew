@@ -142,6 +142,10 @@ static class Tests {
       ZipFile.CreateFromDirectory(wd+"/in",dl+"/My-Game web.zip"); ZipFile.CreateFromDirectory(wd+"/in",dl+"/tv remote web.zip"); File.SetLastWriteTimeUtc(dl+"/tv remote web.zip",DateTime.UtcNow.AddHours(1));
       string webz=WebBuild.Find(pr,"MyGame",new[]{dl}); Ok(webz!=null&&Path.GetFileName(webz)=="My-Game web.zip","web zip found, other apps left out");
       string made=WebBuild.Pack(webz,"My Game",wd+"/out"); using(var z=ZipFile.OpenRead(made)) Ok(Path.GetFileName(made)=="MyGame-Web.zip"&&z.GetEntry("index.html")!=null&&z.GetEntry("js/a.js")!=null,"index.html moved to the top"); }
+    // a local model's fix
+    { string ld=t+"/lm"; W(ld+"/Source/G/A.cpp","int a = x;\r\n"); W(ld+"/Source/G/A.h","#pragma once\r\n"); W(ld+"/Source/G/B.cpp","b");
+      var src=LmStudio.Sources(ld,new[]{new Problem{File="C:\\pc\\Source\\G\\A.cpp",Line=1,Text="x"}}); Ok(src.Count==2&&src.ContainsKey("Source/G/A.cpp")&&src.ContainsKey("Source/G/A.h"),"files with errors and their headers");
+      var got=LmStudio.Files("Because.\n**FILE: Source/G/A.cpp**\n```cpp\nint a = 1;\n```\nFILE: ../../evil.cpp\n```\nbad\n```\n",src); Ok(got.Count==1&&got["Source/G/A.cpp"]=="int a = 1;\r\n","only files that were sent can change"); }
     // sending errors to Claude
     Ok(Builder.IsClaudeWindow("claude","Claude")&&Builder.IsClaudeWindow("chrome","Drag game - Claude - Google Chrome")&&Builder.IsClaudeWindow("msedge","Claude and 3 more pages - Personal - Microsoft Edge")&&Builder.IsClaudeWindow("firefox","Claude \u2014 Mozilla Firefox"),"Claude windows");
     Ok(!Builder.IsClaudeWindow("notepad","Give to Claude.txt - Notepad")&&!Builder.IsClaudeWindow("PitCrew","Send errors to Claude")&&!Builder.IsClaudeWindow("chrome","Give to Claude.txt - Google Chrome")&&!Builder.IsClaudeWindow("chrome","Claude Monet - Wikipedia - Google Chrome"),"other windows are left alone");
