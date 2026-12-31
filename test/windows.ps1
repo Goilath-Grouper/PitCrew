@@ -104,9 +104,10 @@ $lm = Start-Job {
   }
 }
 'BROKEN' | Set-Content "$game\Source\Game\A.cpp"
-Ok (Until 40 { $p.Refresh(); [Click]::Button($p.MainWindowHandle, 'LM Studio fix') }) 'lm: button after a failed compile'
 $script:w = [IntPtr]::Zero
-Ok (Until 10 { $script:w = [Top]::FindWindow([NullString]::Value, 'Fix with LM Studio'); $script:w -ne [IntPtr]::Zero }) 'lm: window opens'
+# the button is there but hidden until the compile has failed, so press until the window comes
+Ok (Until 60 { $p.Refresh(); [void][Click]::Button($p.MainWindowHandle, 'LM Studio fix'); Start-Sleep 1; $script:w = [Top]::FindWindow([NullString]::Value, 'Fix with LM Studio'); $script:w -ne [IntPtr]::Zero }) 'lm: window opens after a failed compile'
+if ($script:w -eq [IntPtr]::Zero) { Get-ChildItem "$([Environment]::GetFolderPath('MyDocuments'))" -Recurse -Filter *.txt | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Tail 25 | ForEach-Object { Write-Host "     $_" } }
 Start-Sleep 4
 Ok ([Click]::Button($script:w, 'Ask')) 'lm: ask'
 Start-Sleep 4
