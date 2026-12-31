@@ -116,6 +116,10 @@ Ok ([Click]::Button($script:plug, 'Add to this project')) 'plugins: buttons are 
 Add-Type 'using System;using System.Text;using System.Runtime.InteropServices;public class Link{delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool EnumChildWindows(IntPtr p,P f,IntPtr l);[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetWindowText(IntPtr h,StringBuilder s,int n);[DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);[DllImport("user32.dll")]static extern bool PostMessage(IntPtr h,int m,IntPtr w,IntPtr l);public static bool Press(IntPtr top,string text){bool hit=false;EnumChildWindows(top,(h,l)=>{var s=new StringBuilder(128);GetWindowText(h,s,128);if(s.ToString()==text&&IsWindowVisible(h)){var at=(IntPtr)((8<<16)|8);PostMessage(h,0x200,IntPtr.Zero,at);PostMessage(h,0x201,(IntPtr)1,at);PostMessage(h,0x202,IntPtr.Zero,at);hit=true;return false;}return true;},IntPtr.Zero);return hit;}}'
 $p.Refresh()
 Ok ([Link]::Press($p.MainWindowHandle, 'Open second project')) 'tabs: open second project'
+# adding without asking was on, so it says it has turned that off
+$script:note = [IntPtr]::Zero
+Ok (Until 10 { $script:note = [Top]::FindWindow('#32770', 'Pit Crew'); $script:note -ne [IntPtr]::Zero }) 'tabs: says auto add is now off'
+Ok (Until 10 { $h = [Top]::FindWindow('#32770', 'Pit Crew'); if ($h -ne [IntPtr]::Zero) { [void][Click]::Button($h, 'OK') }; $h -eq [IntPtr]::Zero }) 'tabs: message closes'
 Ok (Until 10 { Test-Path "$port\Data\Second\settings.txt" }) 'tabs: it has its own settings'
 Start-Sleep 3
 $p.Refresh()
