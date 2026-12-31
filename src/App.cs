@@ -682,24 +682,25 @@ namespace PitCrew
             Poster q; try { q = Poster.Read(p.Dir, p.Name); } catch (Exception x) { Warn(x.Message); return; }
             if (!GitHub.CanPost) { bool ok = SignIn(q.Repo); Log.Write(ok ? "Signed in for posting" : "Posting sign-in closed without signing in"); relabel(); if (!ok) return; }
             string made = File.GetLastWriteTime(q.Info).ToString("MMM d, h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
-            if (!Ask("Post version " + q.Version + " to players now?\n\nMade " + made + ", " + (q.Size / 1048576) + " MB\nPage: github.com/" + q.Repo + "\n\nWhat's new: " + (q.Notes == "" ? "(nothing written)" : q.Notes) + (set["itch|" + p.File] == "" ? "" : "\n\nAfterwards it also goes to " + Itch.Address(set["itch|" + p.File])) + "\n\nAnyone can download it, and players' games will offer it as an update.")) return;
+            string web = WebBuild.Find(p.Dir, p.Name, Folders);
+            if (!Ask("Post version " + q.Version + " to players now?\n\nMade " + made + ", " + (q.Size / 1048576) + " MB\nPage: github.com/" + q.Repo + "\n\nWhat's new: " + (q.Notes == "" ? "(nothing written)" : q.Notes) + (set["itch|" + p.File] == "" ? "" : "\n\nAfterwards it also goes to " + Itch.Address(set["itch|" + p.File])) + Browser(web) + "\n\nAnyone can download it, and players' games will offer it as an update.")) return;
             // the box waits for an answer, and things may have moved on meanwhile
             if (busy || builder != null || sharing != null || poster != null) return;
             string itchPage = set["itch|" + p.File], dir = p.Dir;
             poster = q; busy = true; upPart = 0; bar.Value = 0; upText = "Getting ready"; started = DateTime.Now; string name = p.Name;
             q.Progress = (what, part) => { upText = what; upPart = part; };
             Log.Write("Posting " + q.Title + " to " + q.Repo); Say(Light.Busy, "Posting " + q.Version, "Getting ready"); Buttons();
-            var t = new System.Windows.Forms.Timer { Interval = 500 }; t.Tick += (s, e) => { if (poster == null) return; bar.Value = tree.Part = upPart; info.Text = upText + (upPart > 0 && upPart < 1 ? ", " + (int)(upPart * 100) + "% of " + (q.Size / 1048576) + " MB" : "") + ". Players see nothing until it's all there."; }; t.Start();
+            var t = new System.Windows.Forms.Timer { Interval = 500 }; t.Tick += (s, e) => { if (poster == null) return; bar.Value = tree.Part = upPart; info.Text = upText + (upPart > 0 && upPart < 1 ? ", " + (int)(upPart * 100) + "%" + (upText == "Uploading the game" ? " of " + (q.Size / 1048576) + " MB" : "") : "") + ". Players see nothing until it's all there."; }; t.Start();
             new Thread(() =>
             {
                 string err = null; bool stopped = false;
-                try { q.Run(); } catch (OperationCanceledException) { stopped = true; } catch (Oops x) { err = x.Message; } catch (Exception x) { err = "Posting didn't work. " + x.Message; Log.Write("Posting: " + x); }
+                try { if (web != null) q.Web = WebBuild.Pack(web, name, Path.Combine(Sys.Home, "Web")); q.Run(); } catch (OperationCanceledException) { stopped = true; } catch (Oops x) { err = x.Message; } catch (Exception x) { err = "Posting didn't work. " + x.Message; Log.Write("Posting: " + x); }
                 Post(() =>
                 {
                     t.Stop(); t.Dispose(); poster = null; busy = false; held = "*"; tree.Part = -1; bar.Value = 0; relabel(); Buttons(); if (exiting) return;
                     if (stopped) Say(Light.Staged, "Posting stopped", "Nothing changed for players.");
                     else if (err != null) { Say(Light.Red, "Not posted", err); if (set.Flag("sound", true)) Sound.Play(false); Notify(name + " wasn't posted", err, ToolTipIcon.Error); }
-                    else { Say(Light.Green, "Version " + q.Version + " is posted", "Players' games will offer it by themselves. It took " + Since(DateTime.Now - started) + "."); if (set.Flag("sound", true)) Sound.Play(true); Notify(name + " " + q.Version + " is posted", "Players' games will offer it by themselves.", ToolTipIcon.Info); if (itchPage != "") SendToItch(new Itch { Page = itchPage, Version = q.Version, Zip = q.Zip, Web = Itch.WebOf(dir) }); }
+                    else { Say(Light.Green, "Version " + q.Version + " is posted", "Players' games will offer it by themselves. It took " + Since(DateTime.Now - started) + "."); if (set.Flag("sound", true)) Sound.Play(true); Notify(name + " " + q.Version + " is posted", "Players' games will offer it by themselves.", ToolTipIcon.Info); if (itchPage != "") SendToItch(new Itch { Page = itchPage, Version = q.Version, Zip = q.Zip, Web = q.Web }); }
                 });
             }) { IsBackground = true }.Start();
         }
@@ -717,7 +718,7 @@ namespace PitCrew
             {
                 var t = Table(110, 24, 40, 0, 40); t.Padding = new Padding(Ui.S(20), Ui.S(12), Ui.S(20), Ui.S(14));
                 var why = Style(new Label(), 10, Ui.Dim, false); why.AutoEllipsis = false; why.TextAlign = ContentAlignment.TopLeft;
-                why.Text = "Make the game's page on itch.io first, then paste its address here. After that, every version you post to players goes to itch.io as well" + (Itch.WebOf(q.Dir) != null ? ", together with the browser version" : "") + ".\n\nThe first time, Pit Crew downloads itch.io's own upload tool and opens itch.io in your browser to sign in.";
+                why.Text = "Make the game's page on itch.io first, then paste its address here. After that, every version you post to players goes to itch.io as well" + (WebBuild.Find(q.Dir, q.Name, Folders) != null ? ", together with the browser version" : "") + ".\n\nThe first time, Pit Crew downloads itch.io's own upload tool and opens itch.io in your browser to sign in.";
                 var h = Style(new Label(), 10, Ui.Text, true); h.Text = "Page address";
                 var link = new TextBox { Dock = DockStyle.Top, BackColor = Ui.Panel, ForeColor = Ui.Text, BorderStyle = BorderStyle.FixedSingle, Font = Ui.F(10), Text = set[key] == "" ? "" : Itch.Address(set[key]) };
                 Func<bool> keep = () =>
@@ -736,10 +737,18 @@ namespace PitCrew
             Log.Write(set[key] == "" ? "itch.io turned off" : "itch.io page: " + set[key]);
             if (!now) return;
             Poster made = null; string whyNot = ""; try { made = Poster.Read(q.Dir, q.Name); } catch (Exception x) { whyNot = x.Message; }
-            string web = Itch.WebOf(q.Dir), v = made != null ? made.Version : VersionOf(q.Dir);
+            string web = WebBuild.Find(q.Dir, q.Name, Folders), v = made != null ? made.Version : VersionOf(q.Dir);
             if (made == null && (web == null || v == null)) { Warn(whyNot); return; }
-            if (!Ask("Send version " + v + " to itch.io now?\n\n" + (made != null ? "The PC game, " + (made.Size / 1048576) + " MB\n" : "") + (web != null ? "The browser version\n" : "") + "Page: " + Itch.Address(set[key]) + "\n\nIf that page is public, anyone can get it.")) return;
+            if (!Ask("Send version " + v + " to itch.io now?\n\n" + (made != null ? "The PC game, " + (made.Size / 1048576) + " MB\n" : "") + "Page: " + Itch.Address(set[key]) + Browser(web) + "\n\nIf that page is public, anyone can get it.")) return;
+            if (web != null) try { web = WebBuild.Pack(web, q.Name, Path.Combine(Sys.Home, "Web")); } catch (Exception x) { Warn(x.Message); return; }
             SendToItch(new Itch { Page = set[key], Version = v, Zip = made == null ? null : made.Zip, Web = web });
+        }
+
+        static string Browser(string web)
+        {
+            if (web == null) return "";
+            var when = File.Exists(web) ? File.GetLastWriteTime(web) : File.GetLastWriteTime(Path.Combine(web, "index.html"));
+            return "\n\nBrowser version: " + web + " (" + when.ToString("MMM d, h:mm tt", System.Globalization.CultureInfo.InvariantCulture) + ")";
         }
 
         static string VersionOf(string dir) { try { string v = File.ReadAllText(Path.Combine(dir, "Version.txt")).Trim(); return System.Text.RegularExpressions.Regex.IsMatch(v, @"^\d{1,5}\.\d{1,5}\.\d{1,5}$") ? v : null; } catch (IOException) { return null; } }

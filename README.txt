@@ -43,6 +43,10 @@ PHONE AND BROKEN UPDATES
   After a failed compile, Back to last working restores the code and settings from the last good compile.
   Game content is not included, so it isn't changed.
 
+WEB VERSION
+  Put your web zip in Downloads (or a scanned folder) with your game's name and "web" in the file name,
+  such as QuarterMileLadder-Web.zip. It needs index.html inside. Post to players sends it along.
+
 IF IT DOESN'T COMPILE
   Press Send to Claude. The first time, paste the link to your project's Claude chat.
   Pit Crew opens that chat, pastes the errors and presses Enter for you. Leave Claude in front for a few seconds.

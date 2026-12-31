@@ -1,1 +1,1 @@
-Two projects now share one window as tabs. Build phone APK. Back to last working after a failed compile. Share game checks for an open Unreal, low disk space and a repeated version.
+Posting now finds the web version zip and puts it on GitHub next to the Windows game, and on itch.io.

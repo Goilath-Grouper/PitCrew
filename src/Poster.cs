@@ -15,7 +15,7 @@ namespace PitCrew
 {
     class Poster
     {
-        public string Repo, Version, Title, Notes, Zip, Info; public long Size; string sha;
+        public string Repo, Version, Title, Notes, Zip, Info, Web; public long Size; string sha;
         public volatile bool Stop;
         public Action<string, double> Progress = (what, part) => { };
         internal static int Wait = 4000;
@@ -78,6 +78,7 @@ namespace PitCrew
             string id = Say(draft, "id"); if (!Regex.IsMatch(id, @"^\d+$")) throw new Oops("GitHub didn't make the release. Try again.");
             Upload(api, id, Zip, "application/zip", sha, "Uploading the game");
             Upload(api, id, Info, "application/json", Hash(Info), "Uploading the update information");
+            if (Web != null) Upload(api, id, Web, "application/zip", Hash(Web), "Uploading the browser version");
             Check(); Progress("Making it public", 1);
             var done = Dict(GitHub.Call("PATCH", api + "/" + id, new Dictionary<string, object> { { "tag_name", tag }, { "name", Title }, { "body", Notes }, { "draft", false }, { "make_latest", "true" } }, Repo));
             if (Yes(done, "draft") || Say(done, "tag_name") != tag) throw new Oops("Both files are uploaded, but GitHub didn't make the release public. Press Post to players again.");

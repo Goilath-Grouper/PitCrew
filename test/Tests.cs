@@ -69,6 +69,7 @@ static class Tests {
     rel="{\"tag_name\":\"v2.0.0\",\"draft\":true,\"id\":7}"; got=0; did.Clear(); q.Run(); Ok(got==0&&!did.Contains("POST /repos/Some-One/My-Game/releases"),"an unfinished draft is finished, not repeated");
     rel="{\"tag_name\":\"v2.0.0\",\"draft\":false,\"id\":7}"; Ok(Throws(()=>q.Run()).Contains("already posted"),"same version refused"); rel="{\"tag_name\":\"v2.0.1\",\"draft\":false,\"id\":7}"; Ok(Throws(()=>q.Run()).Contains("newer"),"older version refused");
     rel=""; refuse=403; Ok(Throws(()=>q.Run()).Contains("Read and write"),"missing permission explained"); refuse=0;
+    { assets=""; W(t+"/pg-web/MyGame-Web.zip","web"); q.Web=t+"/pg-web/MyGame-Web.zip"; var said=new System.Collections.Generic.List<string>(); var keep=q.Progress; q.Progress=(w,p)=>said.Add(w); q.Run(); Ok(said.Contains("Uploading the browser version")||assets.Contains("MyGame-Web.zip"),"browser version goes on the release"); q.Web=null; q.Progress=keep; }
     assets=""; did.Clear(); q.Progress=(w,p)=>{ if(p>.3) q.Stop=true; }; bool st=false; try{ q.Run(); }catch(OperationCanceledException){ st=true; } Ok(st&&!did.Any(x=>x.StartsWith("PATCH")),"stopping leaves nothing public"); q.Stop=false; q.Progress=(w,p)=>{};
     big[5]++; File.WriteAllBytes(s+"/G-Windows.zip",big); Ok(Throws(()=>q.Run()).Contains("has changed"),"altered game refused"); File.WriteAllText(s+"/G-Windows.zip","x"); Ok(Throws(()=>Poster.Read(g,"X")).Contains("doesn't belong"),"mismatched files refused");
     GitHub.SignOut(GitHub.Post_); l.Stop();
@@ -136,6 +137,11 @@ static class Tests {
     { string gd=t+"/good proj"; W(gd+"/G.uproject","{}"); W(gd+"/Source/a.cpp","one"); W(gd+"/Content/x.uasset","art"); var gp=new Project{File=gd+"/G.uproject",Dir=gd,Name="G"};
       Ok(!LastGood.Has(gp),"nothing kept yet"); LastGood.Save(gp); W(gd+"/Source/a.cpp","broken"); W(gd+"/Source/b.cpp","new"); W(gd+"/Content/x.uasset","art2");
       var bk=LastGood.Back(gp); Intake.Apply(bk,gp); Ok(R(gd+"/Source/a.cpp")=="one"&&!File.Exists(gd+"/Source/b.cpp")&&R(gd+"/Content/x.uasset")=="art2","code put back, content left alone"); }
+    // the web version zip
+    { string wd=t+"/wz", dl=wd+"/dl", pr=wd+"/proj"; Directory.CreateDirectory(dl); Directory.CreateDirectory(pr); W(wd+"/in/top/index.html","hi"); W(wd+"/in/top/js/a.js","a");
+      ZipFile.CreateFromDirectory(wd+"/in",dl+"/My-Game web.zip"); ZipFile.CreateFromDirectory(wd+"/in",dl+"/tv remote web.zip"); File.SetLastWriteTimeUtc(dl+"/tv remote web.zip",DateTime.UtcNow.AddHours(1));
+      string webz=WebBuild.Find(pr,"MyGame",new[]{dl}); Ok(webz!=null&&Path.GetFileName(webz)=="My-Game web.zip","web zip found, other apps left out");
+      string made=WebBuild.Pack(webz,"My Game",wd+"/out"); using(var z=ZipFile.OpenRead(made)) Ok(Path.GetFileName(made)=="MyGame-Web.zip"&&z.GetEntry("index.html")!=null&&z.GetEntry("js/a.js")!=null,"index.html moved to the top"); }
     // sending errors to Claude
     Ok(Builder.IsClaudeWindow("claude","Claude")&&Builder.IsClaudeWindow("chrome","Drag game - Claude - Google Chrome")&&Builder.IsClaudeWindow("msedge","Claude and 3 more pages - Personal - Microsoft Edge")&&Builder.IsClaudeWindow("firefox","Claude \u2014 Mozilla Firefox"),"Claude windows");
     Ok(!Builder.IsClaudeWindow("notepad","Give to Claude.txt - Notepad")&&!Builder.IsClaudeWindow("PitCrew","Send errors to Claude")&&!Builder.IsClaudeWindow("chrome","Give to Claude.txt - Google Chrome")&&!Builder.IsClaudeWindow("chrome","Claude Monet - Wikipedia - Google Chrome"),"other windows are left alone");
