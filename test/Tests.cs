@@ -132,6 +132,10 @@ static class Tests {
     // the second window's settings
     { string m=t+"/main2", h=m+"/Second"; W(m+"/settings.txt","project\tC:/a.uproject\naddAuto\t1\nfolders\tD:/x"); Sys.SeedSecond(m,h); var st=R(h+"/settings.txt");
       Ok(!st.Contains("project\t")&&!st.Contains("addAuto")&&st.Contains("folders\tD:/x")&&st.Contains("pluginLib\t"),"second window starts with no project"); }
+    // back to the last working code
+    { string gd=t+"/good proj"; W(gd+"/G.uproject","{}"); W(gd+"/Source/a.cpp","one"); W(gd+"/Content/x.uasset","art"); var gp=new Project{File=gd+"/G.uproject",Dir=gd,Name="G"};
+      Ok(!LastGood.Has(gp),"nothing kept yet"); LastGood.Save(gp); W(gd+"/Source/a.cpp","broken"); W(gd+"/Source/b.cpp","new"); W(gd+"/Content/x.uasset","art2");
+      var bk=LastGood.Back(gp); Intake.Apply(bk,gp); Ok(R(gd+"/Source/a.cpp")=="one"&&!File.Exists(gd+"/Source/b.cpp")&&R(gd+"/Content/x.uasset")=="art2","code put back, content left alone"); }
     // sending errors to Claude
     Ok(Builder.IsClaudeWindow("claude","Claude")&&Builder.IsClaudeWindow("chrome","Drag game - Claude - Google Chrome")&&Builder.IsClaudeWindow("msedge","Claude and 3 more pages - Personal - Microsoft Edge")&&Builder.IsClaudeWindow("firefox","Claude \u2014 Mozilla Firefox"),"Claude windows");
     Ok(!Builder.IsClaudeWindow("notepad","Give to Claude.txt - Notepad")&&!Builder.IsClaudeWindow("PitCrew","Send errors to Claude")&&!Builder.IsClaudeWindow("chrome","Give to Claude.txt - Google Chrome")&&!Builder.IsClaudeWindow("chrome","Claude Monet - Wikipedia - Google Chrome"),"other windows are left alone");

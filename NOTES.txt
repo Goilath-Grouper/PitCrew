@@ -1,1 +1,1 @@
-itch.io: give your project its page, and every version you post to players goes to itch.io too, with the browser version when the project has one.
+Two projects now share one window as tabs. Build phone APK. Back to last working after a failed compile. Share game checks for an open Unreal, low disk space and a repeated version.

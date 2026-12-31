@@ -140,13 +140,13 @@ namespace PitCrew
 
     partial class Main : Form
     {
-        readonly Settings set = new Settings(Path.Combine(Sys.Home, "settings.txt"));
+        readonly Settings set;
         readonly System.Windows.Forms.Timer clock = new System.Windows.Forms.Timer { Interval = 500 };
-        readonly NotifyIcon tray = new NotifyIcon();
+        readonly NotifyIcon tray;
         readonly Tree tree = new Tree(); readonly Bar bar = new Bar(); readonly DropBox drop = new DropBox();
         readonly Label title = new Label(), sub = new Label(), head = new Label(), info = new Label(), dropText = new Label();
         readonly ErrorList errors = new ErrorList(); readonly TextBox log = new TextBox(); readonly Label empty = new Label();
-        readonly Btn play, history, share, post, choose, compile, open, send, copy, browse, paste, undo, tabErr, tabLog;
+        readonly Btn apk, good, play, history, share, post, choose, compile, open, send, copy, browse, paste, undo, tabErr, tabLog;
         readonly LinkLabel update = new LinkLabel(), where = new LinkLabel(); Update fresh; bool checking; DateTime nextCheck = DateTime.MinValue;
         readonly StringBuilder pending = new StringBuilder();
 
@@ -168,22 +168,25 @@ namespace PitCrew
         }
         static FlowLayoutPanel Flow(params Control[] c) { var f = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, WrapContents = false }; f.Controls.AddRange(c); return f; }
 
-        public Main()
+        public Main() : this(null) { }
+
+        Main(Main host)
         {
+            this.host = host; set = new Settings(Path.Combine(host == null ? Sys.Home : SecondHome, "settings.txt")); tray = host == null ? new NotifyIcon() : host.tray;
             Log.On = set.Flag("log", true);
             Log.Write("---- Pit Crew " + Updater.Current + " started from " + Application.StartupPath + " on " + Environment.OSVersion.VersionString);
-            Text = Updater.Installed(Application.ExecutablePath) ? "Pit Crew" : "Pit Crew (portable)"; BackColor = Ui.Back; ForeColor = Ui.Text; Font = Ui.F(9.75f); if (Sys.Second) Text += " - second project"; AutoScaleMode = AutoScaleMode.None; KeyPreview = true; AllowDrop = true; DoubleBuffered = true;
+            Text = Updater.Installed(Application.ExecutablePath) ? "Pit Crew" : "Pit Crew (portable)"; BackColor = Ui.Back; ForeColor = Ui.Text; Font = Ui.F(9.75f); AutoScaleMode = AutoScaleMode.None; KeyPreview = true; AllowDrop = true; DoubleBuffered = true;
             var area = Screen.PrimaryScreen.WorkingArea;
             ClientSize = new Size(Math.Min(Ui.S(860), area.Width - 40), Math.Min(Ui.S(744), area.Height - 60)); MinimumSize = new Size(Math.Min(Ui.S(850), area.Width), Math.Min(Ui.S(600), area.Height)); StartPosition = FormStartPosition.CenterScreen;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { Icon = SystemIcons.Application; }
 
             choose = new Btn("Choose project", false, ChooseMenu); compile = new Btn("Compile now", true, CompileOrStop); open = new Btn("Open in Unreal", false, OpenUnreal); share = new Btn("Share game", false, ShareGame); post = new Btn("Post to players", false, PostGame); play = new Btn("Play game", false, () => Batch(PlayBat)); history = new Btn("History", false, History);
             send = new Btn("Send to Claude", true, SendToClaude); copy = new Btn("Copy errors", false, () => CopyErrors()); browse = new Btn("Browse...", false, Browse); paste = new Btn("Paste", false, () => PasteFiles(true));
-            undo = new Btn("Undo last update", false, Undo); tabErr = new Btn("Problems", false, () => Tab(false)); tabLog = new Btn("Full log", false, () => Tab(true));
+            undo = new Btn("Undo last update", false, Undo); tabErr = new Btn("Problems", false, () => Tab(false)); apk = new Btn("Build phone APK", false, BuildPhone); good = new Btn("Back to last working", false, BackToGood); tabLog = new Btn("Full log", false, () => Tab(true));
 
             // these two live in Windows, not in our folder: show what this PC really has, and follow the program if it was moved
-            try { using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")) set.Flag("startup", (object)(k != null && k.GetValue("PitCrew") != null)); if (set.Flag("startup", false)) StartWithWindows(true); } catch (Exception) { }
-            try { bool on = File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.SendTo), "Pit Crew.lnk")); set.Flag("sendto", (object)on); if (on) SendTo(true); } catch (Exception) { }
+            if (host == null) try { using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")) set.Flag("startup", (object)(k != null && k.GetValue("PitCrew") != null)); if (set.Flag("startup", false)) StartWithWindows(true); } catch (Exception) { }
+            if (host == null) try { bool on = File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.SendTo), "Pit Crew.lnk")); set.Flag("sendto", (object)on); if (on) SendTo(true); } catch (Exception) { }
 
             var root = Table(58, 196, 74, 44, 0, 124, 24); root.Padding = new Padding(Ui.S(22), Ui.S(14), Ui.S(22), Ui.S(10));
             // project
@@ -202,7 +205,7 @@ namespace PitCrew
             Style(dropText, 10, Ui.Text, false); dropText.Dock = DockStyle.Top; dropText.Height = Ui.S(34);
             var df = Flow(browse, paste); df.Dock = DockStyle.None; df.AutoSize = true; dt.Controls.Add(dropText, 0, 0); dt.Controls.Add(df, 1, 0); drop.Controls.Add(dt);
             // results
-            var tabs = Flow(tabErr, tabLog, history, undo); tabs.Padding = new Padding(0, Ui.S(3), 0, 0);
+            var tabs = Flow(tabErr, tabLog, history, undo, good, apk); tabs.Padding = new Padding(0, Ui.S(3), 0, 0);
             var box = new Panel { Dock = DockStyle.Fill, BackColor = Ui.Panel, Margin = Padding.Empty, Padding = new Padding(Ui.S(2)) };
             errors.Dock = DockStyle.Fill; log.Dock = DockStyle.Fill; log.Multiline = true; log.ReadOnly = true; log.WordWrap = false; log.ScrollBars = ScrollBars.Both; log.BorderStyle = BorderStyle.None; log.BackColor = Ui.Panel; log.ForeColor = Ui.Dim; log.Font = new Font("Consolas", 9f); log.MaxLength = int.MaxValue; log.Visible = false;
             Style(empty, 10, Ui.Dim, false); empty.TextAlign = ContentAlignment.MiddleCenter; empty.BackColor = Ui.Panel;
@@ -218,6 +221,7 @@ namespace PitCrew
                 Opt("Play a sound when done", "sound", true, on => { if (on) Sound.Play(true); }),
                 Opt("Paste and send to Claude by itself", "autoSend", true, null),
                 Opt("Keep a log for Claude", "log", true, on => { if (!on) Log.Write("Log turned off"); Log.On = on; }) });
+            if (host != null) foreach (var c in opts.Controls.Cast<Control>().Where(c => c.Text == "Start with Windows" || c.Text.StartsWith("Add to right-click")).ToArray()) opts.Controls.Remove(c);       // those are for the whole PC
             var fold = new Btn("Folders to scan...", false, PickFolders); fold.Height = Ui.S(28); opts.Controls.Add(fold);
             var builds = new Btn("Build folders...", false, BuildFolders); builds.Height = Ui.S(28); opts.Controls.Add(builds);
             var shop = new Btn("itch.io...", false, ItchPage); shop.Height = Ui.S(28); opts.Controls.Add(shop);
@@ -227,7 +231,7 @@ namespace PitCrew
             foot.Controls.Add(new Label { Text = "Version " + Updater.Current, AutoSize = true, ForeColor = Ui.Dim, Font = Ui.F(9), Margin = new Padding(0, Ui.S(3), Ui.S(10), 0) });
             update.Text = "Check for updates"; update.AutoSize = true; update.Font = Ui.F(9); update.LinkColor = update.ActiveLinkColor = Ui.Amber; update.LinkBehavior = LinkBehavior.HoverUnderline; update.Margin = new Padding(0, Ui.S(3), 0, 0); update.UseMnemonic = false;
             update.LinkClicked += (s, e) => { if (fresh != null) InstallUpdate(); else CheckUpdate(true); };
-            foot.Controls.Add(update);
+            if (host == null) foot.Controls.Add(update);
             where.Text = "Change Claude chat"; where.AutoSize = true; where.Font = update.Font; where.LinkColor = where.ActiveLinkColor = Ui.Amber; where.LinkBehavior = LinkBehavior.HoverUnderline; where.Margin = new Padding(Ui.S(14), Ui.S(3), 0, 0); where.Visible = false;
             where.LinkClicked += (s, e) => PickChat();
             var sign = new LinkLabel { AutoSize = true, Font = update.Font, LinkColor = Ui.Amber, ActiveLinkColor = Ui.Amber, LinkBehavior = LinkBehavior.HoverUnderline, Margin = new Padding(Ui.S(14), Ui.S(3), 0, 0) };
@@ -242,18 +246,20 @@ namespace PitCrew
             var record = new LinkLabel { Text = "Show log", AutoSize = true, Font = update.Font, LinkColor = Ui.Amber, ActiveLinkColor = Ui.Amber, LinkBehavior = LinkBehavior.HoverUnderline, Margin = new Padding(Ui.S(14), Ui.S(3), 0, 0) };
             record.LinkClicked += (s, e) => { Log.Write("Show log"); try { Process.Start("explorer.exe", "/select,\"" + Log.File + "\""); } catch (Exception x) { Warn("The log is at " + Log.File + "\n\n" + x.Message); } };
             foot.Controls.Add(record);
-            if (!Sys.Second)
             {
-                var two = new LinkLabel { Text = "Open second project", AutoSize = true, Font = update.Font, LinkColor = Ui.Amber, ActiveLinkColor = Ui.Amber, LinkBehavior = LinkBehavior.HoverUnderline, Margin = new Padding(Ui.S(14), Ui.S(3), 0, 0) };
-                two.LinkClicked += (s, e) => OpenSecond();
+                var two = new LinkLabel { Text = host == null ? "Open second project" : "Close this tab", AutoSize = true, Font = update.Font, LinkColor = Ui.Amber, ActiveLinkColor = Ui.Amber, LinkBehavior = LinkBehavior.HoverUnderline, Margin = new Padding(Ui.S(14), Ui.S(3), 0, 0) };
+                two.LinkClicked += (s, e) => { if (host == null) OpenSecond(true); else host.Post(host.CloseSecond); };
                 foot.Controls.Add(two);
             }
             root.Controls.Add(foot, 0, 6);
             Controls.Add(root);
 
+            if (host == null) {
             tray.Icon = Icon; tray.Text = "Pit Crew"; tray.Visible = true; tray.DoubleClick += (s, e) => Surface(); tray.BalloonTipClicked += (s, e) => Surface();
             tray.ContextMenuStrip = new ContextMenuStrip();
             tray.ContextMenuStrip.Items.Add("Open Pit Crew", null, (s, e) => Surface()); tray.ContextMenuStrip.Items.Add("Compile now", null, (s, e) => { if (builder == null) CompileOrStop(); }); tray.ContextMenuStrip.Items.Add("Exit", null, (s, e) => { exiting = true; Close(); });
+            if (set.Flag("tab2", false)) Shown += (s, e) => OpenSecond(false);
+            }
 
             if (set["folders"] == "") Folders = new[] { Downloads() };
             Tab(false); ShowDrop(); Say(Light.Idle, "Choose your project", "Drop its .uproject file anywhere on this window, or press Choose project.");
@@ -284,10 +290,10 @@ namespace PitCrew
         DialogResult Box(string m, MessageBoxButtons b, MessageBoxIcon i) { asking++; try { Log.Write("Message box: " + m); var a = MessageBox.Show(this, m, "Pit Crew", b, i); Log.Write("Answered: " + a); return a; } finally { asking--; } }
         void Warn(string m) { Box(m, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         bool Ask(string m) { return Box(m, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK; }
-        void Say(Light l, string h, string i) { if (tree.State != l) tree.State = l; if (head.Text != h) { head.Text = h; Log.Write("Status: " + h + (i == "" ? "" : ". " + i)); } if (info.Text != i) info.Text = i; string t = "Pit Crew: " + h; tray.Text = t.Length > 62 ? t.Substring(0, 62) : t; }
+        void Say(Light l, string h, string i) { if (tree.State != l) tree.State = l; if (head.Text != h) { head.Text = h; Log.Write("Status: " + h + (i == "" ? "" : ". " + i)); } if (info.Text != i) info.Text = i; string t = "Pit Crew: " + h; if (host == null) tray.Text = t.Length > 62 ? t.Substring(0, 62) : t; }
         void Post(Action a) { try { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); } catch (InvalidOperationException) { } }
-        public void Surface() { Show(); ShowInTaskbar = true; if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); }
-        void Notify(string t, string m, ToolTipIcon i) { Log.Write("Notice: " + t + ". " + m); if (!Visible || WindowState == FormWindowState.Minimized || Form.ActiveForm != this) tray.ShowBalloonTip(6000, t, m, i); }
+        public void Surface() { if (host != null) { host.Surface(); host.ShowTab(true); return; } Show(); ShowInTaskbar = true; if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); }
+        void Notify(string t, string m, ToolTipIcon i) { Log.Write("Notice: " + t + ". " + m); var top = host ?? this; if (!Visible || top.WindowState == FormWindowState.Minimized || Form.ActiveForm != top) tray.ShowBalloonTip(6000, t, m, i); }
 
         void Tab(bool l)
         {
@@ -302,7 +308,7 @@ namespace PitCrew
             bool ready = p != null && !busy && !gone && sharing == null, building = builder != null || poster != null || itch != null;
             compile.Text = building ? "Stop" : "Compile now"; compile.Enabled = building || ready; choose.Enabled = !busy && !building && sharing == null; browse.Enabled = paste.Enabled = choose.Enabled && !gone;
             share.Visible = p != null && File.Exists(ShareBat); share.Enabled = ready && !building; post.Visible = p != null && !send.Visible && Poster.RepoOf(p.Dir) != null && File.Exists(Poster.InfoOf(p.Dir)); post.Enabled = ready && !building; open.Enabled = ready && !building; send.Visible = copy.Visible = last != null && !last.Ok && !last.Stopped && !building;
-            play.Visible = p != null && File.Exists(PlayBat) && !send.Visible; if (send.Visible) post.Visible = false; play.Enabled = ready && !building; history.Visible = p != null; history.Enabled = ready && !building; undo.Visible = p != null && Intake.LastBackup(p) != null; undo.Enabled = ready && !building; bar.Visible = building; compile.Main = !send.Visible; compile.Invalidate(); where.Visible = p != null && set["chat|" + p.File] != "";
+            play.Visible = p != null && File.Exists(PlayBat) && !send.Visible; if (send.Visible) post.Visible = false; play.Enabled = ready && !building; apk.Visible = p != null; apk.Enabled = ready && !building; good.Visible = p != null && last != null && !last.Ok && LastGood.Has(p); good.Enabled = ready && !building; history.Visible = p != null; history.Enabled = ready && !building; undo.Visible = p != null && Intake.LastBackup(p) != null; undo.Enabled = ready && !building; bar.Visible = building; compile.Main = !send.Visible; compile.Invalidate(); where.Visible = p != null && set["chat|" + p.File] != "";
         }
 
         void ShowDrop()
@@ -316,6 +322,7 @@ namespace PitCrew
 
         void UseProject(string file)
         {
+            if (Other != null && Other.p != null && string.Equals(Path.GetFullPath(file), Other.p.File, StringComparison.OrdinalIgnoreCase)) { Warn("That project is already open in the other tab."); return; }
             try { p = Project.Load(file); } catch (Exception x) { Warn(x.Message); return; }
             gone = false; held = null;
             engine = Engine.Find(p); string own = set["engine|" + p.Association]; if (engine == null && Engine.Valid(own)) engine = own;
@@ -378,7 +385,7 @@ namespace PitCrew
 
         void Tick()
         {
-            ticks++; tree.Tick(); Inbox(); if (DateTime.UtcNow > nextCheck) CheckUpdate(false);
+            ticks++; tree.Tick(); if (host == null) { Inbox(); NameTabs(); } if (DateTime.UtcNow > nextCheck) CheckUpdate(false);
             Flush();
             if (sharing != null) { if (sharing.HasExited) Shared(); return; }
             if (builder != null) { var t = DateTime.Now - started; if (ticks % 2 == 0) info.Text = Since(t) + (tree.Part >= 0 ? ", " + (int)(tree.Part * 100) + "% done" : ", getting ready"); return; }
@@ -521,7 +528,7 @@ namespace PitCrew
             Flush(); Log.Write("Compile finished: " + (r.Ok ? "worked" : r.Stopped ? "stopped" : "failed") + " after " + Since(r.Took) + (r.Help == "" ? "" : ". " + r.Help) + string.Concat(r.Problems.Select(x => "\n" + x.File + " line " + x.Line + " " + x.Code + " " + x.Text).ToArray()));
             foreach (var e in r.Problems) errors.Items.Add(e);
             Remember(q, (r.Ok ? "Compiled" : r.Stopped ? "Stopped" : "Failed, " + r.Problems.Count + " problem(s)") + " after " + Since(r.Took));
-            if (r.Ok) { set["built|" + q.File] = buildFp; failedFp = null; Say(Light.Green, "Ready to run", "Compiled in " + Since(r.Took) + ". Watching for changes."); if (set.Flag("sound", true)) Sound.Play(true); Notify(q.Name + " is ready", "Compiled in " + Since(r.Took) + ".", ToolTipIcon.Info); }
+            if (r.Ok) { set["built|" + q.File] = buildFp; failedFp = null; KeepGood(q, buildFp); Say(Light.Green, "Ready to run", "Compiled in " + Since(r.Took) + ". Watching for changes."); if (set.Flag("sound", true)) Sound.Play(true); Notify(q.Name + " is ready", "Compiled in " + Since(r.Took) + ".", ToolTipIcon.Info); }
             else { failedFp = buildFp; Failed(); if (!r.Stopped) { if (set.Flag("sound", true)) Sound.Play(false); Notify(q.Name + " didn't compile", head.Text + ". Click to see.", ToolTipIcon.Error); } }
             Tab(r.Ok ? showLog : false); Buttons();
             if (r.Ok && set.Flag("openAfter", false)) OpenUnreal();
@@ -533,7 +540,7 @@ namespace PitCrew
         string ShareBat { get { return Path.Combine(p.Dir, "Share Game.bat"); } }
 
         /// <summary>It asks questions of its own, so it gets a window. Nothing else is built or copied until that closes.</summary>
-        void ShareGame() { if (p != null && !busy && builder == null && sharing == null && !Missing() && File.Exists(ShareBat) && NewVersion()) Batch(ShareBat); }
+        void ShareGame() { if (p != null && !busy && builder == null && sharing == null && !Missing() && File.Exists(ShareBat) && ReadyToShare() && NewVersion()) Batch(ShareBat); }
 
         /// <summary>Players are only offered a build with a higher number, so ask for it, and for the notes, before packing. True to carry on.</summary>
         bool NewVersion()
@@ -552,6 +559,8 @@ namespace PitCrew
                 {
                     string v = ver.Text.Trim();
                     if (!Regex.IsMatch(v, @"^\d{1,5}\.\d{1,5}\.\d{1,5}$")) { Warn("The version needs three numbers, like 1.2.0."); return; }
+                    string packed = Builds.VersionIn(Path.Combine(p.Dir, "Saved", "Share"));
+                    if (packed != "" && new Version(v) <= new Version(packed) && !Ask("You already packed version " + packed + ". Players who have it won't be offered " + v + ".\n\nShare it anyway?")) return;
                     try
                     {
                         if (v != was) File.WriteAllText(vf, v + "\r\n");
@@ -586,6 +595,7 @@ namespace PitCrew
         void Shared()
         {
             sharing.Dispose(); sharing = null; fp = null;
+            if (phone) { PhoneDone(); return; }
             if (!sharingGame) { held = null; Log.Write("Play Game window closed"); last = null; errors.Items.Clear(); Tab(showLog); Say(Light.Staged, "Checking your files", ""); Buttons(); return; }
             var made = new FileInfo(Path.Combine(p.Dir, "Saved", "Share", "latest.json"));
             bool packed = made.Exists && made.LastWriteTimeUtc >= sharedFrom.AddSeconds(-2);
@@ -932,7 +942,7 @@ namespace PitCrew
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 string err = null; try { Intake.Apply(plan, q); } catch (Exception x) { err = x.Message; }
-                Post(() => { Finish(plan); Log.Write(err != null ? "Copying failed: " + err : "Copied:" + string.Concat(plan.Copies.Select(c => "\n  " + c.To).Concat(plan.Removes.Select(r => "\n  removed " + r)).ToArray())); if (err != null) Warn(err); else { Seen(paths, q); Say(Light.Staged, plan.What.StartsWith("Removed ") ? "Plugin removed" : "Files added", "Compiling next."); if (paths.Any(f => f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))) forced = true; } });
+                Post(() => { Finish(plan); Log.Write(err != null ? "Copying failed: " + err : "Copied:" + string.Concat(plan.Copies.Select(c => "\n  " + c.To).Concat(plan.Removes.Select(r => "\n  removed " + r)).ToArray())); if (err != null) Warn(err); else { Seen(paths, q); Say(Light.Staged, plan.What.StartsWith("Removed ") ? "Plugin removed" : plan.What.StartsWith("Back to") ? "Put back" : "Files added", "Compiling next."); if (paths.Any(f => f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))) forced = true; } });
             });
         }
 
@@ -1011,21 +1021,6 @@ namespace PitCrew
             return base.ProcessCmdKey(ref m, k);
         }
 
-        /// <summary>A second window for another project, such as a phone version beside the PC one.</summary>
-        void OpenSecond()
-        {
-            // both versions usually have the same name, so an update found by itself could land in the wrong one
-            if (set.Flag("addAuto", false))
-            {
-                set.Flag("addAuto", (object)false);
-                foreach (var c in Boxes(this).Where(c => c.Text == "Add what it finds without asking")) c.Checked = false;
-                Info("\"Add what it finds without asking\" is now off, so an update for one version can't land in the other by itself. Drop each update on the window it belongs to.");
-            }
-            Log.Write("Open second project");
-            try { Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--second") { UseShellExecute = false }); }
-            catch (Exception x) { Warn("The second window couldn't be opened.\n\n" + x.Message); }
-        }
-
         static IEnumerable<CheckBox> Boxes(Control top) { return top.Controls.Cast<Control>().SelectMany(c => (c is CheckBox ? new[] { (CheckBox)c } : new CheckBox[0]).Concat(Boxes(c))); }
 
         void Inbox()
@@ -1042,7 +1037,7 @@ namespace PitCrew
 
         void CheckUpdate(bool asked)
         {
-            if (Sys.Second) { if (asked) Info("Update Pit Crew from the first window."); return; }     // two copies must not replace the program at once
+            if (host != null) return;
             nextCheck = DateTime.UtcNow.AddHours(12); if (checking || fresh != null) return;
             checking = true; if (asked) update.Text = "Checking...";
             ThreadPool.QueueUserWorkItem(_ =>
@@ -1059,7 +1054,7 @@ namespace PitCrew
 
         void InstallUpdate()
         {
-            if (busy || builder != null || sharing != null) { Warn("Your game is still being built. Update Pit Crew when it's finished."); return; }
+            if (busy || builder != null || sharing != null || second != null && (second.busy || second.builder != null || second.sharing != null || second.poster != null || second.itch != null)) { Warn("Your game is still being built. Update Pit Crew when it's finished."); return; }
             if (checking || !Ask("Update Pit Crew to " + fresh.Version + "?\n\n" + fresh.Notes + "\n\nIt closes and opens again by itself. Your settings and backups are kept.")) return;
             checking = busy = true; Buttons(); update.Text = "Downloading..."; string exe = Application.ExecutablePath; var u = fresh;
             ThreadPool.QueueUserWorkItem(_ =>
@@ -1175,22 +1170,30 @@ namespace PitCrew
                 if (!trayTold) { trayTold = true; tray.ShowBalloonTip(5000, "Pit Crew is still watching", "It's down here by the clock. Right-click it to exit.", ToolTipIcon.Info); }
                 return;
             }
+            if (second != null && !second.Stopping(e.CloseReason)) { exiting = false; e.Cancel = true; return; }
+            if (!Stopping(e.CloseReason)) { e.Cancel = true; return; }
+            tray.Visible = false; tray.Dispose(); base.OnFormClosing(e);
+        }
+
+        /// <summary>Asks about, then stops, whatever this screen is building or sending. False to stay open.</summary>
+        bool Stopping(CloseReason why)
+        {
             if (poster != null)
             {
-                if (e.CloseReason == CloseReason.UserClosing && !Ask("Your game is still being posted. Stop and exit? Players won't see anything of it.")) { exiting = false; e.Cancel = true; return; }
+                if (why == CloseReason.UserClosing && !Ask("Your game is still being posted. Stop and exit? Players won't see anything of it.")) { exiting = false; return false; }
                 exiting = true; if (poster != null) poster.Stop = true;
             }
             if (itch != null)
             {
-                if (e.CloseReason == CloseReason.UserClosing && !Ask("Your game is still being sent to itch.io. Stop and exit?")) { exiting = false; e.Cancel = true; return; }
+                if (why == CloseReason.UserClosing && !Ask("Your game is still being sent to itch.io. Stop and exit?")) { exiting = false; return false; }
                 exiting = true; if (itch != null) itch.Stop = true;
             }
             if (builder != null)
             {
-                if (e.CloseReason == CloseReason.UserClosing && !Ask("Your game is still compiling. Stop it and exit?")) { exiting = false; e.Cancel = true; return; }
+                if (why == CloseReason.UserClosing && !Ask("Your game is still compiling. Stop it and exit?")) { exiting = false; return false; }
                 exiting = true; if (builder != null) builder.Stop();
             }
-            tray.Visible = false; tray.Dispose(); base.OnFormClosing(e);
+            return true;
         }
     }
 
@@ -1203,8 +1206,7 @@ namespace PitCrew
         {
             int u = Array.IndexOf(args, "--updated"), id;      // let the version being replaced close first
             if (u >= 0) { if (u + 1 < args.Length && int.TryParse(args[u + 1], out id)) try { using (var q = Process.GetProcessById(id)) q.WaitForExit(20000); } catch (ArgumentException) { } args = args.Take(u).ToArray(); }
-            Sys.Second = args.Contains("--second");
-            bool first; using (var one = new Mutex(true, Sys.Second ? "PitCrew.Two" : "PitCrew.One", out first))
+            bool first; using (var one = new Mutex(true, "PitCrew.One", out first))
             {
                 var paths = args.Where(a => !a.StartsWith("--")).Select(a => { try { return Path.GetFullPath(a); } catch (Exception) { return a; } }).ToArray();
                 if (!first)
@@ -1213,11 +1215,6 @@ namespace PitCrew
                     File.WriteAllLines(t + ".tmp", paths); if (Sys.Windows) AllowSetForegroundWindow(-1); File.Move(t + ".tmp", t + ".txt"); return;
                 }
                 bool beside = Sys.FindHome(Application.StartupPath, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PitCrew"));
-                if (Sys.Second)
-                {
-                    string main = Sys.Home; Sys.Home = Path.Combine(main, "Second"); Log.File = Path.Combine(Path.GetDirectoryName(Log.File), "Give to Claude 2.txt");
-                    try { Sys.SeedSecond(main, Sys.Home); } catch (Exception x) { Log.Write("Couldn't copy settings to the second window: " + x.Message); }
-                }
                 foreach (var old in new[] { Sys.Inbox, Path.Combine(Sys.Home, "Unpacked") }) try { Directory.Delete(old, true); } catch (Exception) { }
                 Updater.CleanUp(Application.ExecutablePath);
                 Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);

@@ -20,11 +20,8 @@ namespace PitCrew
         public static readonly bool Windows = Environment.OSVersion.Platform == PlatformID.Win32NT;
         /// <summary>Settings, logs and backups. Kept beside the program so the whole folder can be moved.</summary>
         public static string Home = Environment.GetEnvironmentVariable("PITCREW_HOME");
-        public static string Inbox { get { return Path.Combine(Path.GetTempPath(), Second ? "PitCrew-Inbox2" : "PitCrew-Inbox"); } }
-        /// <summary>This is the second window, for a second project. It has its own settings, history and backups.</summary>
-        public static bool Second;
-
-        /// <summary>The second window's first run: it starts with the same sign-ins, chat links and plugin library, but no project.</summary>
+        public static string Inbox { get { return Path.Combine(Path.GetTempPath(), "PitCrew-Inbox"); } }
+        /// <summary>The second tab's first run: it starts with the same sign-ins, chat links and plugin library, but no project.</summary>
         public static void SeedSecond(string main, string home)
         {
             string to = Path.Combine(home, "settings.txt"), from = Path.Combine(main, "settings.txt");
@@ -633,7 +630,7 @@ namespace PitCrew
 
         // ---- doing it, with a way back
 
-        static string Store(Project p)
+        public static string Store(Project p)
         {
             using (var h = SHA1.Create()) return Path.Combine(Sys.Home, "Backups", p.Name + "-" + BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(p.Dir.ToLowerInvariant()))).Replace("-", "").Substring(0, 6));
         }

@@ -35,9 +35,13 @@ SHARING A NEW VERSION
   to take a plugin out. When there are more than five old builds, Pit Crew asks before deleting the oldest.
 
 TWO PROJECTS
-  Press Open second project at the bottom for another window, with its own project, history and backups.
-  Both watch their files. Unreal compiles one at a time, so the other waits its turn. Compiling checks the PC
-  editor build, so phone-only errors show up when you package for the phone.
+  Press Open second project for a second tab, with its own project and history. Both watch their files.
+  Unreal compiles one at a time, so the other waits its turn.
+
+PHONE AND BROKEN UPDATES
+  Build phone APK packages for Android into Saved\Phone. Set up Android in Unreal first.
+  After a failed compile, Back to last working restores the code and settings from the last good compile.
+  Game content is not included, so it isn't changed.
 
 IF IT DOESN'T COMPILE
   Press Send to Claude. The first time, paste the link to your project's Claude chat.

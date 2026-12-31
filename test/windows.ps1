@@ -89,6 +89,11 @@ Ok ((Get-Content "$game\Version.txt" -Raw).Trim() -eq '1.0.1') 'version: moved u
 Ok (Until 30 { $script:sign = [Top]::FindWindow([NullString]::Value, 'Sign in to post games'); $script:sign -ne [IntPtr]::Zero }) 'auto post: posting starts by itself'
 Ok ([Click]::Button($script:sign, 'Cancel')) 'auto post: can still be cancelled'
 Start-Sleep 2
+# a phone build, with a stand-in for Unreal's packaging tool
+"@echo off`r`nmkdir `"$game\Saved\Phone`" 2>nul`r`necho apk> `"$game\Saved\Phone\Game.apk`"" | Set-Content "C:\UE_9.8\Engine\Build\BatchFiles\RunUAT.bat"
+Ok (Until 20 { [Click]::Button($p.MainWindowHandle, 'Build phone APK') }) 'phone: build pressed'
+Ok (Until 30 { Test-Path "$game\Saved\Phone\Game.apk" }) 'phone: the packaging tool ran'
+Start-Sleep 3
 # delete the project while the app is open: it must wait quietly, not stack error boxes
 Add-Type 'using System;using System.Text;using System.Runtime.InteropServices;public class Wins{delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool EnumWindows(P p,IntPtr l);[DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);[DllImport("user32.dll")]static extern int GetWindowThreadProcessId(IntPtr h,out int id);[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr h,StringBuilder s,int n);public static int Boxes(int pid){int c=0;EnumWindows((h,l)=>{int id;GetWindowThreadProcessId(h,out id);var s=new StringBuilder(64);GetClassName(h,s,64);if(id==pid&&IsWindowVisible(h)&&s.ToString()=="#32770")c++;return true;},IntPtr.Zero);return c;}}'
 Start-Sleep 3
@@ -107,12 +112,12 @@ Ok ([Click]::Button($p.MainWindowHandle, 'Plugins...')) 'plugins: button is ther
 $script:plug = [IntPtr]::Zero
 Ok (Until 20 { $script:plug = [Top]::FindWindow([NullString]::Value, 'Plugins for Game (Unreal 9.8.0)'); $script:plug -ne [IntPtr]::Zero }) 'plugins: window opens'
 Ok ([Click]::Button($script:plug, 'Add to this project')) 'plugins: buttons are in it'
-Start-Process "$port\PitCrew.exe" '--second'
-Ok (Until 20 { [Top]::FindWindow([NullString]::Value, 'Pit Crew (portable) - second project') -ne [IntPtr]::Zero }) 'two: second window opens beside the first'
-Ok (Until 10 { Test-Path "$port\Data\Second\settings.txt" }) 'two: it has its own settings'
+Ok ([Click]::Button($p.MainWindowHandle, 'Open second project')) 'tabs: open second project'
+Ok (Until 10 { Test-Path "$port\Data\Second\settings.txt" }) 'tabs: it has its own settings'
 Start-Sleep 3
-Ok (!$p.HasExited -and !(Test-Path "$port\Data\Second\crash.txt")) 'two: both keep running'
-Get-Process PitCrew | Where-Object { $_.Id -ne $p.Id } | Stop-Process -Force
+Ok ([Click]::Button($p.MainWindowHandle, 'Close this tab')) 'tabs: the second screen is inside the window'
+Start-Sleep 2
+Ok (!$p.HasExited -and !(Test-Path "$port\Data\crash.txt")) 'tabs: closing it leaves the app running'
 Ok (!(Test-Path "$port\Data\crash.txt")) 'no crashes'
 Ok (Until 30 { (Test-Path "$work\Latest\Game-Windows.zip") -and (Test-Path "$work\Latest\latest.json") }) 'builds: packed game copied to the latest folder'
 Shut $p
