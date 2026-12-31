@@ -112,10 +112,15 @@ Ok ([Click]::Button($p.MainWindowHandle, 'Plugins...')) 'plugins: button is ther
 $script:plug = [IntPtr]::Zero
 Ok (Until 20 { $script:plug = [Top]::FindWindow([NullString]::Value, 'Plugins for Game (Unreal 9.8.0)'); $script:plug -ne [IntPtr]::Zero }) 'plugins: window opens'
 Ok ([Click]::Button($script:plug, 'Add to this project')) 'plugins: buttons are in it'
-Ok ([Click]::Button($p.MainWindowHandle, 'Open second project')) 'tabs: open second project'
+# links ignore the button message, so they get a real mouse press
+Add-Type 'using System;using System.Text;using System.Runtime.InteropServices;public class Link{delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool EnumChildWindows(IntPtr p,P f,IntPtr l);[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetWindowText(IntPtr h,StringBuilder s,int n);[DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);[DllImport("user32.dll")]static extern bool PostMessage(IntPtr h,int m,IntPtr w,IntPtr l);public static bool Press(IntPtr top,string text){bool hit=false;EnumChildWindows(top,(h,l)=>{var s=new StringBuilder(128);GetWindowText(h,s,128);if(s.ToString()==text&&IsWindowVisible(h)){var at=(IntPtr)((8<<16)|8);PostMessage(h,0x200,IntPtr.Zero,at);PostMessage(h,0x201,(IntPtr)1,at);PostMessage(h,0x202,IntPtr.Zero,at);hit=true;return false;}return true;},IntPtr.Zero);return hit;}}'
+$p.Refresh()
+Ok ([Link]::Press($p.MainWindowHandle, 'Open second project')) 'tabs: open second project'
 Ok (Until 10 { Test-Path "$port\Data\Second\settings.txt" }) 'tabs: it has its own settings'
 Start-Sleep 3
-Ok ([Click]::Button($p.MainWindowHandle, 'Close this tab')) 'tabs: the second screen is inside the window'
+$p.Refresh()
+try { $r = New-Object W+R; [void][W]::GetWindowRect($p.MainWindowHandle, [ref]$r); $b = New-Object Drawing.Bitmap ($r.r - $r.l), ($r.b - $r.t); $g = [Drawing.Graphics]::FromImage($b); $h = $g.GetHdc(); [void][W]::PrintWindow($p.MainWindowHandle, $h, 2); $g.ReleaseHdc($h); $b.Save("$PWD\out\tabs.png"); Write-Host "SHOT $([Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\out\tabs.png")))" } catch { Write-Host "No picture: $_" }
+Ok ([Link]::Press($p.MainWindowHandle, 'Close this tab')) 'tabs: the second screen is inside the window'
 Start-Sleep 2
 Ok (!$p.HasExited -and !(Test-Path "$port\Data\crash.txt")) 'tabs: closing it leaves the app running'
 Ok (!(Test-Path "$port\Data\crash.txt")) 'no crashes'
